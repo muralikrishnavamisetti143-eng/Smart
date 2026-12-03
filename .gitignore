@@ -5,3 +5,7 @@ __pycache__/
 storage/
 .pytest_cache/
 *.log
+coverage.xml
+.coverage
+htmlcov/
+.server.pid
