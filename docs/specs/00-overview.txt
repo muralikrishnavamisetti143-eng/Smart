@@ -1,0 +1,1483 @@
+
+
+#H1 Hospital HRMS Portal — Solution & Requirements Documentation
+As of  · Prepared by 
+A complete end-to-end solution & requirements specification for a Hospital Human Resource Management System (HRMS) portal — web + mobile — built on React, Python and MongoDB.
+
+#H2 1. Document Control
+This document is the complete solution and requirements specification for the Hospital HRMS Portal. It is written for client review and sign-off before development begins, and it is the reference against which scope, estimates and acceptance are measured.
+Field
+ | Detail
+ | 
+Document title
+ | Hospital HRMS Portal — Solution & Requirements Documentation
+ | 
+Version
+ | 1.0 (Draft for client review)
+ | 
+Date
+ | 25 November 2026
+ | 
+Prepared for
+ | Client — Hospital / Healthcare Group (name to be confirmed)
+ | 
+Prepared by
+ | Krishns
+ | 
+Status
+ | Draft — awaiting client feedback
+ | 
+Classification
+ | Confidential — shared under NDA
+ | 
+Version history
+Version
+ | Date
+ | Author
+ | Summary of change
+ | 
+0.1
+ | 25 Nov 2026
+ | Krishns
+ | Initial internal draft
+ | 
+1.0
+ | 25 Nov 2026
+ | Krishns
+ | First complete draft issued to client
+ | 
+How to read this document. Sections 2–6 set the business context, users and access model. Section 7–8 cover technology and architecture. Sections 9–20 specify each functional module in depth. Sections 21–27 cover hospital-specific concerns, data design, security and infrastructure. Sections 28–30 cover delivery, acceptance and risks; Section 31 adds the extended developer-specification modules; Section 32 is the glossary and references.
+Confidentiality: This document contains proprietary information and is shared only for the purpose of evaluating the proposed engagement. It may not be reproduced or disclosed to third parties without written consent.
+
+#H2 2. Executive Summary
+The Hospital HRMS Portal is a single, web-and-mobile platform that runs the entire employee lifecycle for a hospital — from hiring and onboarding through daily attendance, shift rostering, payroll and compliance, to exit — with the features a 24×7 clinical environment needs that generic HR tools do not provide.
+Hospitals are among the hardest organisations to staff. They run around the clock, mix clinical and non-clinical staff on rotating and night shifts, must prove that every clinician holds a valid licence, and are penalised when a department is left uncovered. Most hospitals still run attendance on paper registers, calculate payroll in spreadsheets, and track nursing credentials on paper. The result is leakage in payroll, disputes over attendance, compliance gaps at audit, and HR staff buried in manual work.
+The proposed system replaces that with one source of truth. GPS geo-fenced attendance feeds directly into flexible shift rosters; rosters and attendance feed payroll; payroll, leave and performance data feed role-based dashboards; and the whole platform is reachable from an employee mobile app for self-service. Every user — super admin, HR, finance, department head, doctor, nurse, technician, or general employee — sees only what their role permits.
+Proposed technology. A React web front-end and React Native mobile app, a Python back-end (FastAPI) exposing REST APIs, and a MongoDB database. The stack is modern, widely supported, cost-effective, and scales horizontally as the hospital group grows to multiple facilities.
+Headline outcomes. Accurate, dispute-free attendance and payroll; automated shift coverage for clinical departments; continuous credential and statutory compliance; and a measurable reduction in HR administrative effort. The solution is delivered in phases so the client sees working software early and pays against milestones.
+The design philosophy and open, modular approach are inspired by established open-source HRMS platforms such as Horilla, adapted and extended for hospital operations.
+
+#H2 3. Project Objectives & Vision
+The objective is to give the hospital one reliable system that automates HR operations end to end, enforces compliance, and gives every stakeholder self-service access from web and mobile.
+Business goals
+- Eliminate manual attendance and payroll errors by making geo-fenced attendance data the single source for pay.
+- Guarantee shift coverage across clinical departments through flexible, rule-based rostering.
+- Keep the hospital continuously audit-ready on staff credentials, licences and statutory filings.
+- Cut HR and payroll administrative effort through automation and employee self-service.
+- Give leadership real-time visibility of headcount, attendance, overtime and cost through dashboards.
+Measurable outcomes (targets to agree at kickoff)
+Outcome
+ | Baseline (typical)
+ | Target
+ | 
+Payroll processing time per cycle
+ | 3–5 days
+ | Under 1 day
+ | 
+Attendance / payroll disputes per month
+ | High, manual
+ | Reduced by 80%
+ | 
+Credential-expiry compliance
+ | Reactive, paper
+ | 100% tracked, auto-alerted
+ | 
+HR administrative hours on routine tasks
+ | High
+ | Reduced by 50%
+ | 
+Roster gaps (uncovered clinical shifts)
+ | Frequent
+ | Near zero via coverage rules
+ | 
+Guiding principles
+- One source of truth. Attendance, roster, leave, payroll and compliance share one data model; no re-keying.
+- Role-first design. Every screen respects role-based access; staff see only what they need.
+- Mobile-first for employees. Day-to-day actions — punch, leave, payslip, roster — work on a phone.
+- Configurable, not hard-coded. Shifts, leave policies, salary structures and workflows are set up by admins, not developers.
+- Compliance by design. Statutory rules and credential checks are built in, not bolted on.
+Vision. A hospital-grade HRMS that is as dependable as the clinical systems around it — one platform HR, finance, department heads and employees all trust, that scales from a single hospital to a multi-facility group without re-implementation.
+Why hospital-specific, not a generic HRMS. Generic HR tools assume fixed day shifts, one location and non-regulated staff. Hospitals need rotating 24×7 rosters, nurse-to-patient coverage rules, night and on-call allowances, multi-facility geo-fencing, and licence/credential tracking that a generic product cannot express. This system is built around those realities.
+
+#H2 4. Scope
+The platform delivers twelve core modules plus a mobile app, built on the role-based access model in Section 6. Delivery is phased (Section 28) so critical modules go live first.
+In scope
+#
+ | Module
+ | Core purpose
+ | 
+1
+ | Core HR Management
+ | Employee master, lifecycle, org structure, documents
+ | 
+2
+ | Payroll Management
+ | Salary structures, statutory deductions, payslips, payroll runs
+ | 
+3
+ | Attendance (Geo-fencing)
+ | GPS and mobile punch within facility geo-fences
+ | 
+4
+ | Attendance Devices & Kiosks
+ | Kiosk, GPS and web attendance capture
+ | 
+5
+ | Flexible Shift & Roster
+ | Rotating, night, split shifts; nurse rostering; swaps
+ | 
+6
+ | Leave Management
+ | Leave types, accrual, approval, holiday calendar
+ | 
+7
+ | Company Administration
+ | Multi-facility setup, policies, workflows, audit log
+ | 
+8
+ | Recruitment & Onboarding
+ | Requisition to digital onboarding and credential checks
+ | 
+9
+ | Performance Management
+ | Goals, appraisals, probation, training
+ | 
+10
+ | Employee Self-Service & Mobile App
+ | Punch, leave, payslip, roster, documents on phone
+ | 
+11
+ | Reports, Analytics & Dashboards
+ | Role dashboards and standard/compliance reports
+ | 
+12
+ | Document & Compliance Management
+ | Credentials, licence expiry, statutory compliance, e-sign
+ | 
+Also in scope: role-based logins and permissions, notifications (email/SMS/push), integrations listed in Section 26, cloud deployment, data migration from existing records, UAT, training and warranty support.
+Out of scope (unless added later)
+- Clinical systems — EMR/EHR, HIS, patient records, billing, pharmacy, laboratory (integration only, not replacement).
+- Hospital accounting / general ledger beyond payroll output files.
+- Procurement, inventory and asset management.
+- Patient-facing apps or appointment booking.
+- Hardware supply — attendance kiosks and terminals are procured by the client unless agreed.
+Phased delivery. The project is delivered in phases so the hospital gains value early. A typical sequence is: foundation and Core HR first, then attendance/biometric/shifts, then payroll and leave, then recruitment/performance, then advanced analytics and integrations. Full breakdown in Section 28.
+Future roadmap (candidate enhancements)
+- AI-assisted shift optimisation and demand forecasting for nurse staffing.
+- Deeper HIS/EMR integration for duty-roster-aware clinical scheduling.
+- Employee wellbeing, engagement surveys and chatbot HR assistant.
+- Multi-country payroll and multi-currency for international groups.
+
+#H2 5. Stakeholders & Target Users
+The system serves distinct hospital personas, each with different needs and permissions. These personas drive the role model in Section 6 and the screen designs throughout.
+Persona
+ | Who they are
+ | What they need from the system
+ | 
+Super Admin / IT
+ | System owner, hospital IT
+ | Configure facilities, roles, policies, integrations; manage users and security; view audit logs
+ | 
+HR Manager / HR Admin
+ | Central HR team
+ | Manage employee lifecycle, leave, documents, recruitment, compliance, reports
+ | 
+Payroll / Finance Officer
+ | Accounts & payroll
+ | Run payroll, manage salary structures, statutory deductions, payslips, bank files
+ | 
+Department Head / Nursing Superintendent
+ | Ward, lab, OT, radiology heads; matron
+ | Build and approve rosters, approve leave, monitor their team's attendance and coverage
+ | 
+Doctor / Consultant
+ | Clinical staff
+ | View duty roster, mark attendance, apply leave, view payslip, keep credentials current
+ | 
+Nurse
+ | Clinical staff on rotating shifts
+ | View shift roster, request swaps, punch in/out, apply leave, self-service
+ | 
+Technician / Paramedical
+ | Lab, radiology, pharmacy support
+ | Attendance, roster, leave, payslip, documents
+ | 
+General / Non-clinical Staff
+ | Admin, housekeeping, security, support
+ | Attendance, leave, payslip, self-service
+ | 
+Employee (all)
+ | Every staff member
+ | Self-service: profile, attendance, leave, payslip, roster, documents via web and mobile
+ | 
+Secondary stakeholders
+- Hospital leadership / Management — consume dashboards and cost, headcount and compliance reports.
+- Auditors / Compliance officers — need credential, statutory and audit-trail reports (NABH/JCI, labour law).
+- External integrations — banks (salary files), biometric vendors, SMS/email/WhatsApp gateways, accounting systems.
+Design implication. Because clinical staff work on wards and move between facilities, their primary interface is the mobile app; HR, payroll and admins work mainly on the web portal. The platform therefore ships both, sharing one back-end and one permission model.
+
+#H2 6. Role-Based Access Control & Role-Wise Logins
+Every user logs in to the same platform but sees a different experience determined by their role. Access control is enforced on the server for every API call, not just hidden in the UI.
+Permission model. The system uses role-based access control (RBAC) with fine-grained permissions:
+- A permission is an action on a module (e.g. payroll.run, leave.approve, employee.edit).
+- A role is a named bundle of permissions (e.g. HR Manager, Department Head).
+- A user is assigned one or more roles, optionally scoped to a facility, department or team.
+- Data scope limits what records a role can see — e.g. a Department Head sees only their department; HR sees all. This is enforced with row-level filters on every query.
+- Roles and permissions are configurable by the Super Admin; custom roles can be created without code changes.
+Core roles (ships pre-configured)
+Super Admin · HR Manager · HR Executive · Payroll/Finance Officer · Department Head · Doctor · Nurse · Technician · General Employee. Each can be cloned and customised.
+Sample permission matrix (R = read, C = create, U = update, A = approve, – = no access):
+Module / Action
+ | Super Admin
+ | HR Manager
+ | Payroll
+ | Dept Head
+ | Employee
+ | 
+Employee records
+ | RCUA
+ | RCU
+ | R
+ | R (own dept)
+ | R (self)
+ | 
+Attendance
+ | RCUA
+ | RCU
+ | R
+ | RA (own dept)
+ | RC (self punch)
+ | 
+Shift roster
+ | RCUA
+ | RCU
+ | R
+ | RCUA (own dept)
+ | R (self)
+ | 
+Leave requests
+ | RCUA
+ | RCUA
+ | R
+ | A (own dept)
+ | RC (self)
+ | 
+Payroll run
+ | RCUA
+ | R
+ | RCUA
+ | –
+ | R (own payslip)
+ | 
+Salary structure
+ | RCUA
+ | R
+ | RCU
+ | –
+ | –
+ | 
+Recruitment
+ | RCUA
+ | RCUA
+ | –
+ | RC (requisition)
+ | –
+ | 
+Performance
+ | RCUA
+ | RCUA
+ | –
+ | RCUA (own dept)
+ | R (self)
+ | 
+Compliance / credentials
+ | RCUA
+ | RCUA
+ | R
+ | R (own dept)
+ | RU (own)
+ | 
+Reports & dashboards
+ | All
+ | HR scope
+ | Payroll scope
+ | Dept scope
+ | Self scope
+ | 
+System config & roles
+ | RCUA
+ | –
+ | –
+ | –
+ | –
+ | 
+Audit log
+ | R
+ | R (HR)
+ | –
+ | –
+ | –
+ | 
+Login and security features
+- Single login page; the system routes each user to their role-appropriate dashboard after authentication.
+- Password policy, account lockout, forced reset, and optional multi-factor authentication (OTP via SMS/email/authenticator).
+- Optional Single Sign-On (SSO) via the hospital's identity provider (SAML/OAuth, e.g. Azure AD).
+- Session management with JWT access/refresh tokens and configurable timeout.
+- Every sensitive action is written to the audit log with user, timestamp, IP and before/after values.
+
+#H2 7. Technology Stack
+The stack is React (web + mobile), Python (back-end), and MongoDB (database) — a modern, well-supported combination chosen for speed of development, scalability and lower licensing cost.
+Layer
+ | Technology
+ | Why
+ | 
+Web front-end
+ | React 18 + TypeScript, Vite, Redux Toolkit / React Query, Tailwind or MUI
+ | Fast, component-based, large talent pool; great for dashboards and forms
+ | 
+Mobile app
+ | React Native (iOS + Android)
+ | Shared skills with web; one codebase for both platforms; native GPS, biometric, push
+ | 
+Back-end
+ | Python 3.12 + FastAPI
+ | High-performance async REST APIs, automatic OpenAPI docs, strong typing with Pydantic
+ | 
+Background jobs
+ | Celery + Redis
+ | Payroll runs, biometric sync, report generation, scheduled alerts
+ | 
+Database
+ | MongoDB (replica set / Atlas)
+ | Flexible schema for varied HR data; scales horizontally; good for documents and nested records
+ | 
+Cache / queue
+ | Redis
+ | Session cache, rate limiting, Celery broker
+ | 
+File storage
+ | S3-compatible object storage (AWS S3 / MinIO)
+ | Documents, payslips, credential scans
+ | 
+Auth
+ | JWT (access + refresh), optional OAuth2/SAML SSO
+ | Stateless, scalable, standards-based
+ | 
+Search / reporting
+ | MongoDB aggregation; optional Elasticsearch
+ | Analytics, fast report filters
+ | 
+API docs
+ | OpenAPI / Swagger (auto from FastAPI)
+ | Clear contract for integrations
+ | 
+Why MongoDB for an HRMS. HR data is naturally document-shaped — an employee record has nested contacts, documents, credentials and history. MongoDB stores these without rigid joins, adapts easily as fields are added per facility, and scales out as the group grows. Where strict relational integrity matters (payroll ledger entries), the design uses references and transactions (MongoDB multi-document transactions) to keep data consistent.
+Why FastAPI. It gives async performance suitable for many concurrent mobile punches, automatic request validation, and auto-generated API documentation that speeds integration with attendance devices and third-party systems.
+Why React + React Native. One UI paradigm and largely shared logic across web and mobile reduces cost and keeps the experience consistent. React Native gives direct access to device GPS (geo-fencing), the camera (face/document capture) and native push notifications.
+Engineering practices. Git-based version control, code review, automated tests (pytest, React Testing Library), containerisation with Docker, and CI/CD pipelines. Details in Section 27.
+
+#H2 8. System Architecture
+The platform is layered: web, mobile and biometric clients all reach one FastAPI back-end, which runs the application modules over a shared MongoDB data store and connects out to external systems. This keeps one source of truth and lets each layer scale independently.
+Clients call one REST API; the API runs the modules; the modules read and write one data layer and call external integrations — so attendance, roster, payroll and compliance all share the same data.
+
+#H2 9. Module 1 — Core HR Management
+Core HR is the system's foundation: the single employee master record that every other module reads from, plus the organisation structure, documents and lifecycle events behind it.
+Key features
+- Employee master — one profile per staff member with personal, contact, employment, bank, statutory and emergency details; profile photo; unique employee ID.
+- Hospital credentials — medical registration/licence number, specialisation, qualifications, council registration, validity dates (tracked for expiry — see Section 20).
+- Organisation structure — facilities → departments (ward, OT, ICU, radiology, lab, pharmacy, admin) → designations → reporting lines; visual org chart.
+- Employee lifecycle — onboarding, confirmation, transfer, promotion, deputation across facilities, suspension, resignation, exit and full-and-final settlement; every event timestamped and recorded as history.
+- Document management — upload and store ID proofs, certificates, contracts, licences; expiry reminders; version history.
+- Employment details — employment type (permanent, contract, visiting consultant, locum, intern, housekeeping/outsourced), grade, date of joining, probation period, notice period, work location.
+- Search & directory — fast employee directory with filters (department, designation, facility, status) and export.
+- Bulk operations — import employees from spreadsheet during migration; bulk update of department or grade.
+Representative employee fields
+Group
+ | Fields
+ | 
+Identity
+ | Employee ID, name, DOB, gender, photo, blood group, national ID
+ | 
+Contact
+ | Phone, email, present & permanent address, emergency contact
+ | 
+Employment
+ | Department, designation, grade, facility, DOJ, employment type, reporting manager, probation/confirmation date
+ | 
+Clinical credentials
+ | Registration no., council, specialisation, qualifications, licence validity
+ | 
+Payroll
+ | CTC, salary structure, bank account, PF/ESI/PAN/tax IDs
+ | 
+Compliance
+ | Background check status, contract, document checklist
+ | 
+Sample user stories
+- As HR, I add a new nurse, assign her to the ICU department and a salary structure, and the system generates her employee ID and self-service login.
+- As HR, I record a doctor's licence number and expiry so the system alerts me 60 days before it lapses.
+- As a Department Head, I view my department's roster of staff with their designations and contact details.
+- As an employee, I update my address and emergency contact from the mobile app, and HR is notified to approve the change.
+Outputs. Employee master feeds attendance, payroll, roster, leave, performance and compliance. It is the record every other module references by employee ID.
+
+#H2 10. Module 2 — Payroll Management
+Payroll turns attendance, shifts, leave and salary structures into accurate, compliant pay — automatically, every cycle. It is the module where errors cost the most, so it is built to be auditable end to end.
+Key features
+- Salary structure builder — configurable earnings and deductions (Basic, HRA, DA, conveyance, medical, special allowance) defined as fixed amounts, percentages or formulas; multiple structures per grade/facility.
+- Hospital-specific pay components — night-shift allowance, on-call/standby allowance, overtime, duty/risk allowance, shift differentials, locum/visiting-consultant fee payouts.
+- Attendance-linked pay — payable days computed from attendance, approved leave, holidays and loss-of-pay; overtime pulled from shift and attendance data.
+- Statutory deductions — Provident Fund (PF), ESI, Professional Tax, TDS/income tax, labour welfare fund; configurable rules and rates so the system adapts to local regulation (parameterised, not hard-coded).
+- Payroll run workflow — draft → review/validate → approve → lock → disburse; exceptions flagged before approval; re-run and arrears supported.
+- Payslips — auto-generated PDF payslips, delivered to the employee portal and mobile app, with email/notification.
+- Loans & advances — salary advances and loans with automated EMI recovery from payroll.
+- Reimbursements — claims (travel, education, medical) with approval and payout through payroll or separately.
+- Bank disbursement — bank-ready salary transfer files (NEFT/ACH formats) and payment register.
+- Full-and-final settlement — automated exit settlement with leave encashment, recoveries and dues.
+- Compliance reports — PF/ESI/PT/TDS registers and statutory return outputs; Form 16 / tax statements.
+Payroll run — step by step
+- Lock the attendance and leave data for the pay period.
+- System computes payable days, overtime, allowances and loss-of-pay per employee.
+- Apply salary structure, variable pay, loans/advances and reimbursements.
+- Calculate statutory deductions and net pay.
+- Payroll officer reviews the exception report and approves.
+- Lock the run; generate payslips, bank file and statutory registers.
+- Disburse and publish payslips to employees.
+Sample user stories
+- As a payroll officer, I run monthly payroll and the system auto-calculates night-shift and overtime allowances for ICU nurses from their roster and punches.
+- As a payroll officer, I generate the bank transfer file and PF/ESI registers in one click after approval.
+- As an employee, I download my payslip and see a clear breakup of earnings and deductions on the app.
+Controls. Payroll runs are locked after approval; any change creates an auditable arrears entry. Maker-checker approval and full audit trail prevent unauthorised changes.
+
+#H2 11. Module 3 — Attendance Management with Geo-fencing
+Attendance is captured accurately and tied to location. Staff can punch from a shared kiosk at the facility or from the mobile app — and mobile punches are only accepted inside a defined geo-fence around the hospital, so remote or proxy punching is prevented.
+Geo-fencing
+- Admins define a geo-fence per facility: a centre point (latitude/longitude) and radius, or a polygon boundary drawn on a map.
+- A mobile punch is accepted only when the employee's GPS position falls inside the assigned geo-fence; out-of-fence attempts are rejected or flagged for approval.
+- Multiple geo-fences support multi-building campuses and staff who rotate between facilities.
+- Optional controls: GPS accuracy threshold and mock-location detection.
+Key features
+- Multiple punch sources — mobile app (GPS), web (for office staff), and shared kiosk/tablet at ward entry.
+- Check-in / check-out — with timestamp, location, source and optional photo; map view of where each punch occurred.
+- Shift-aware — attendance is matched to the employee's rostered shift (Section 13) to compute late-in, early-out, overtime and night-shift hours.
+- Regularisation — employees raise regularisation requests for missed/wrong punches; managers approve; full audit trail.
+- Overtime & late tracking — automatic calculation against shift rules, fed to payroll.
+- Real-time monitoring — department heads see who is present, absent, on break or on leave right now; headcount vs. required coverage.
+- Exceptions & alerts — no-show, late arrival, missing punch, out-of-fence; notifications to the employee and manager.
+- Offline tolerance — the mobile app queues a punch if connectivity drops and syncs the captured time and location when back online.
+Attendance workflow
+- Employee punches in via the geo-fenced mobile app or a shared kiosk at shift start.
+- System validates location/device, matches to the rostered shift, records check-in.
+- Punch-out at shift end; hours, overtime and late/early are computed.
+- Exceptions flagged; employee regularises if needed; manager approves.
+- Finalised attendance locks and feeds payroll.
+Sample user stories
+- As a nurse, I punch in from the ward using the app; it confirms I am inside the hospital geo-fence and logs my shift start.
+- As a department head, I open a live board showing present/absent staff against the required ICU headcount for this shift.
+- As an employee, I forgot to punch out; I raise a regularisation request with a reason and my manager approves it.
+Anti-fraud. Geo-fence validation, device binding, mock-location detection and shared-kiosk login together make buddy-punching and remote punching impractical.
+
+#H2 12. Module 4 — Attendance Devices & Kiosks
+Attendance is captured without biometric hardware: staff punch from the geo-fenced mobile app, the web, or a shared kiosk/tablet at department entry points. This module covers those capture channels and the management of the devices behind them.
+Capture channels
+- Mobile app (GPS). Geo-fenced check-in/out from within the facility boundary (Section 11).
+- Web. Browser punch for desk-based staff.
+- Shared kiosk / tablet. A device at ward or department entry where staff identify themselves by secure login or PIN.
+- Optional access-card / RFID. Where the hospital already uses entry cards, card swipes can feed attendance (no fingerprint or face data is collected).
+Device & kiosk management
+- Register devices and kiosks, assign them to a facility and entry point, and monitor online status and last sync.
+- A secure connector bridges on-premise kiosks and terminals to the cloud back-end; logs push in near real time or are polled on a schedule.
+- De-duplicate repeated punches within a short window; derive the working session (first-in / last-out).
+- Buffer logs if a device is offline and sync on reconnect; staff can use the geo-fenced app meanwhile.
+Key features
+- Automatic matching of device and kiosk punches to the rostered shift and attendance record.
+- Enrolment of new joiners on the relevant capture channel; de-enrolment on exit.
+- Encrypted transport and audit of every sync and every resolved or unresolved log.
+Sample user stories
+- As HR, I register a new ward kiosk and assign it to the ICU entry point.
+- As IT, I see all attendance devices with their online status and last sync, and get an alert if one goes offline.
+- As the system, I receive punch logs from many kiosks, de-duplicate them, and post clean check-in/out records to attendance.
+Note. Device and kiosk hardware is procured by the client; this module provides the software integration, enrolment, sync and monitoring. No biometric (fingerprint or face) data is captured or stored.
+
+#H2 13. Module 5 — Flexible Shift & Roster Management
+Hospitals run 24×7 on rotating shifts, and coverage of each department is non-negotiable. This module lets department heads build flexible rosters, automates rotation and swaps, and enforces coverage rules — the heart of a hospital HRMS.
+Shift configuration
+- Define any number of shift patterns: morning, evening, night, general, split shifts, 12-hour shifts, on-call/standby, half-day.
+- Set start/end times, grace periods, break rules, night-shift window, and overtime thresholds per shift.
+- Shift differentials — night and weekend shifts carry allowances that flow to payroll.
+Rostering
+- Roster builder — department heads assign staff to shifts on a weekly/monthly calendar grid, by individual or in bulk.
+- Rotation patterns — auto-generate rotating rosters (e.g. 7 days morning → 7 evening → 7 night → off) so rotation is fair and automatic.
+- Nurse rostering — ward-level rosters with skill/grade mix and nurse-to-bed ratios respected.
+- Coverage rules — minimum headcount and required skills per shift per department; the system warns when a shift is understaffed or a required role is missing.
+- Auto-scheduling (assisted) — suggest a roster that meets coverage rules, respects leave, weekly-off and maximum consecutive shifts/hours, and balances night shifts across staff.
+- Fatigue & fairness rules — enforce minimum rest between shifts, maximum consecutive nights, and weekly hour caps.
+Shift operations
+- Shift swap / exchange — staff request to swap shifts; the counterpart and manager approve; roster and attendance update automatically.
+- On-call / standby — schedule and track on-call duty with its own allowance.
+- Open-shift / cover request — publish an uncovered shift; eligible staff volunteer; manager confirms.
+- Roster publishing — approved rosters publish to the mobile app; staff get notified of their upcoming shifts and changes.
+Sample user stories
+- As a nursing superintendent, I generate next month's ICU roster; the system rotates staff fairly and flags any shift below the minimum nurse count.
+- As a nurse, I request to swap my Saturday night shift with a colleague; both of us and the ward head approve, and our rosters update.
+- As a department head, I publish an open night shift and the first eligible volunteer fills it after my confirmation.
+- As the system, I prevent assigning a doctor to a night shift that violates the minimum-rest rule after her previous shift.
+Integration. Rosters drive attendance matching (Section 11), shift allowances and overtime in payroll (Section 10), and real-time coverage dashboards (Section 19).
+
+#H2 14. Module 6 — Leave Management
+Leave is configurable, self-service and roster-aware: when someone is on approved leave, the roster and attendance know it, and payroll pays the correct days.
+Leave types & policies
+- Configurable leave types: casual, sick, earned/privilege, maternity, paternity, bereavement, comp-off, leave without pay, and hospital-specific types (quarantine/medical isolation, academic/conference leave for doctors).
+- Policies per type: entitlement, accrual method (monthly/annual), carry-forward and caps, encashment rules, eligibility by grade/employment type, and minimum notice.
+- Holiday calendar per facility/location, with weekly-off patterns that respect shift work.
+Core features
+- Accrual & balance — automatic accrual and up-to-date balances visible to employee and manager.
+- Apply & approve — employees apply from web or app; configurable multi-level approval (manager, then department head/HR); half-day and hourly leave supported.
+- Roster awareness — leave requests show the applicant's rostered shifts and warn if approving would break coverage rules; approved leave frees the shift for cover.
+- Comp-off — earned for extra duty/holiday working and redeemable as leave.
+- Leave encashment — rules-based encashment at year-end or exit, flowing to payroll.
+- Calendar & team view — managers see who is off when, to plan coverage.
+- Notifications — status updates, pending-approval reminders and balance alerts.
+Leave workflow
+- Employee checks balance and applies, selecting type, dates and reason.
+- System checks eligibility, balance and roster impact; routes to approver(s).
+- Approver reviews coverage impact and approves or rejects.
+- On approval, balance is deducted, roster/attendance update, payroll reflects paid/unpaid days.
+Sample user stories
+- As a nurse, I apply for two days' sick leave from the app; my ward head sees it would drop night coverage below minimum and arranges cover before approving.
+- As HR, I configure maternity leave entitlement and the system enforces it automatically.
+- As an employee, I see my casual, sick and earned-leave balances and my team's leave calendar on the app.
+Integration. Leave links to roster coverage (Section 13), attendance (Section 11) and payroll payable-days and encashment (Section 10).
+
+#H2 15. Module 7 — Company & Organization Administration
+This module is the control centre: the Super Admin sets up facilities, master data, policies, workflows and users once, and the whole platform behaves accordingly. It is what makes the system configurable rather than hard-coded.
+Organisation setup
+- Multi-facility / multi-branch — set up one or many hospitals, clinics or units under one group, each with its own address, geo-fence, holiday calendar and policies, while reporting can roll up to group level.
+- Master data — departments, designations, grades, employment types, shift templates, leave types, salary components, document types, banks.
+- Organisation hierarchy — reporting structure and approval chains.
+Policy & workflow configuration
+- Policy engine — configure attendance rules, overtime rules, leave policies, salary structures and probation/notice rules per facility or grade.
+- Workflow builder — define approval chains for leave, regularisation, reimbursement, recruitment, shift swap and exits (single or multi-level, with escalation).
+- Notification templates — configurable email/SMS/push templates for each event.
+- Document & form templates — offer letters, contracts, certificates generated from templates with merge fields.
+User & security administration
+- Create and manage users, assign roles and data scope (Section 6), reset passwords, enable MFA/SSO.
+- Manage custom roles and permissions without code changes.
+- Define the device and integration connections (Section 26).
+Audit & governance
+- Audit log — immutable record of every significant action (who, what, when, before/after), searchable and exportable for compliance.
+- Data retention & archival policies per record type.
+- System settings — branding/logo, localisation, currency, date formats, fiscal year.
+Sample user stories
+- As Super Admin, I add a second hospital to the group with its own geo-fence, holiday calendar and leave policy in minutes.
+- As Super Admin, I build a three-level approval workflow for reimbursements and the system routes new claims accordingly.
+- As a compliance officer, I export the audit log for a date range to show auditors who changed a payroll record and when.
+Benefit. Because almost everything is configuration, the hospital can evolve policies, add facilities and change workflows itself, without a development cycle for each change.
+
+#H2 16. Module 8 — Recruitment & Onboarding
+This module manages hiring from the moment a department needs a post filled to the day the new joiner is active in the system — with the credential checks a hospital must perform before anyone treats a patient.
+Recruitment (Applicant Tracking)
+- Manpower requisition — a department head raises a request for a position; HR approves against budgeted headcount.
+- Job posting — publish openings to a careers page and share links; capture applications online.
+- Applicant tracking — pipeline stages (applied → screened → interview → selected → offer → hired); resume store, notes and ratings.
+- Interview scheduling — schedule panels, capture feedback and scores; interviewer and candidate notifications.
+- Offer management — generate offer letters from templates; track acceptance; roll an accepted candidate straight into onboarding.
+Onboarding (digital)
+- Pre-boarding — new joiner uploads documents and fills forms before day one via a secure link.
+- Document & credential collection — ID, qualifications, experience, and clinical registration/licence.
+- Credential verification — record and verify medical council registration, licence validity and background checks before activation; this feeds the compliance module (Section 20).
+- Onboarding checklist — asset issue, system access, orientation, department induction; task owners and due dates tracked.
+- Auto-provisioning — on completion, the system creates the employee master record, login and self-service access.
+Sample user stories
+- As a department head, I raise a requisition for two ICU nurses; HR approves it against the sanctioned headcount and posts the opening.
+- As HR, I move a candidate through screening and interview, generate an offer from a template, and on acceptance start digital onboarding.
+- As a new doctor, I upload my council registration and licence before joining; HR verifies them, and only then is my clinical access activated.
+Hospital emphasis. Credential and licence verification is mandatory and gated — a clinician cannot be marked active, rostered to clinical duty or paid clinical allowances until verification is complete.
+
+#H2 17. Module 9 — Performance Management
+This module runs appraisals, goals and development so the hospital can evaluate staff fairly, confirm probationers on time, and plan training — all tied to the same employee record.
+Key features
+- Goals & KPIs — set objectives and measurable KPIs per role (e.g. clinical quality, patient feedback, attendance, mandatory-training completion); cascade from department to individual.
+- Appraisal cycles — configurable periodic reviews (annual, half-yearly, probation-end) with rating scales and weighted criteria.
+- 360-degree feedback — self, manager, peer and (optionally) subordinate feedback combined into a review.
+- Probation confirmation — track probation periods, trigger confirmation reviews, and automate confirmation or extension.
+- Review workflow — self-assessment → manager review → calibration → sign-off; comments and evidence attached.
+- Training & development — record required/completed training and certifications (including mandatory clinical training such as BLS/ACLS, infection control); flag overdue or expiring training.
+- Outcomes — ratings can feed increments, promotions and succession planning; results link to payroll for revisions.
+- History — full appraisal history per employee for audit and career tracking.
+Sample user stories
+- As a department head, I set KPIs for my nurses including mandatory-training completion and patient-feedback scores, then run the annual appraisal.
+- As HR, I am alerted when a technician's probation is ending and the confirmation review is auto-created.
+- As HR, I see which clinical staff have overdue BLS/ACLS certification and schedule training.
+Integration. Mandatory-training and certification tracking links to compliance (Section 20); confirmed ratings and increments feed payroll (Section 10); attendance and roster data can inform KPIs.
+
+#H2 18. Module 10 — Employee Self-Service & Mobile App
+The mobile app (Android + iOS) is how most hospital staff use the system day to day. It puts attendance, roster, leave, payslips and documents in every employee's pocket, and reduces HR's manual load through self-service.
+Mobile app features
+- Geo-fenced punch — check in/out from within the facility geo-fence, with optional selfie/face capture.
+- My roster — upcoming shifts, shift-change alerts, request swaps, volunteer for open shifts.
+- Leave — check balances, apply, track approval, view team leave calendar.
+- Payslips — view and download payslips and tax statements.
+- Attendance summary — monthly attendance, overtime, late/early, regularisation requests.
+- Profile & documents — view/update profile; upload and view documents; credential/licence status and expiry reminders.
+- Approvals (for managers) — approve leave, regularisation, swaps and reimbursements on the go.
+- Notifications — push alerts for roster changes, approvals, payslip availability, credential expiry, announcements.
+- Announcements & directory — hospital notices and a staff directory (within permission).
+- Offline tolerance — queue a punch offline and sync when connectivity returns.
+- Security — device binding, PIN or passcode app lock, secure token storage.
+Web self-service portal
+The same self-service is available on the web for staff at desks — profile, attendance, leave, payslips, documents and approvals — within the role model of Section 6.
+Indicative mobile screens
+Area
+ | Screens
+ | 
+Auth
+ | Login, OTP/MFA, forgot password, passcode unlock
+ | 
+Home
+ | Role dashboard, today's shift, quick punch, notifications
+ | 
+Attendance
+ | Punch in/out (map), attendance history, regularisation
+ | 
+Roster
+ | My shifts, swap request, open shifts
+ | 
+Leave
+ | Balances, apply, requests, team calendar
+ | 
+Payroll
+ | Payslips, tax statements
+ | 
+Profile
+ | Profile, documents, credentials & expiry
+ | 
+Manager
+ | Approvals, team present/absent, coverage
+ | 
+Sample user stories
+- As a nurse, I open the app at shift start, punch in inside the geo-fence, and see tonight's assignment.
+- As a doctor, I get a push alert that my licence expires in 45 days and upload the renewal from my phone.
+- As a manager, I approve two leave requests and a shift swap from the app between rounds.
+Design. The app is fast, works on low-end devices and poor connectivity, and supports local language where required (Section 25).
+
+#H2 19. Module 11 — Reports, Analytics & Dashboards
+Every role gets a dashboard scoped to what it is allowed to see, and HR/finance/leadership get the standard and compliance reports they need to run and audit the hospital.
+Role dashboards
+- Leadership — headcount, attrition, overtime cost, payroll cost by department, absenteeism, compliance status.
+- HR — joiners/leavers, pending approvals, document/credential expiries, leave trends, recruitment pipeline.
+- Payroll/Finance — payroll cost, statutory liabilities, variance vs. last cycle, pending reimbursements.
+- Department head — live present/absent, shift coverage vs. required, overtime, leave calendar for their team.
+- Employee — personal attendance, leave balance, next shifts, payslips.
+Standard reports
+Category
+ | Examples
+ | 
+Attendance
+ | Daily attendance register, late/early, absenteeism, overtime, muster roll
+ | 
+Roster
+ | Shift schedule, coverage gaps, night-shift distribution
+ | 
+Leave
+ | Leave balance, availed, encashment, leave liability
+ | 
+Payroll
+ | Salary register, payslip batch, bank transfer, variance, cost by department
+ | 
+Statutory
+ | PF, ESI, Professional Tax, TDS registers; statutory returns
+ | 
+Compliance
+ | Credential/licence expiry, background-check status, mandatory-training status
+ | 
+Workforce
+ | Headcount, demographics, attrition, joiners/leavers
+ | 
+Analytics features
+- Interactive filters (facility, department, period, employment type) and drill-down.
+- Trend charts for attendance, overtime, cost and attrition.
+- Scheduled reports emailed to stakeholders; export to Excel/PDF/CSV.
+- Configurable/custom report builder for ad-hoc needs.
+Sample user stories
+- As the hospital director, I open a dashboard showing this month's overtime cost by department and drill into the ICU.
+- As HR, I pull the credential-expiry report for the next 90 days and plan renewals.
+- As payroll, I export the PF and ESI registers for statutory filing after the payroll run.
+Note. All reporting respects role data scope — a department head's reports cover only their department.
+
+#H2 20. Module 12 — Document & Compliance Management
+Hospitals live or die at audit on compliance. This module is the document vault plus the engine that tracks every credential, licence and statutory obligation and alerts owners before anything expires.
+Document vault
+- Central, secure store for employee documents: ID, qualifications, contracts, certificates, clinical licences.
+- Document types with required/optional flags per role; completeness checklist per employee.
+- Versioning, access control, and audit of who viewed or changed a document.
+- Bulk upload and secure sharing within permissions.
+Credential & licence tracking (hospital-critical)
+- Track clinical registrations and licences with issue/expiry dates: medical council registration, nursing council registration, specialty certifications, mandatory training (BLS/ACLS, infection control).
+- Expiry alerts — automated reminders to the employee, manager and HR at configurable lead times (e.g. 90/60/30 days).
+- Gating — staff with expired mandatory credentials can be flagged and blocked from clinical rostering until renewed.
+- Verification status recorded (verified, pending, rejected) with evidence.
+Statutory & regulatory compliance
+- Statutory registers and returns from payroll (PF, ESI, PT, TDS) — Section 10.
+- Labour-law compliance: contracts, minimum wage, working-hour and rest-period rules enforced through shift rules.
+- Accreditation support: HR evidence for NABH/JCI (staff credentials, training records, duty rosters, HR policies) available as reports.
+- Configurable to local regulation; rules are parameterised, not hard-coded.
+E-signature & acknowledgements
+- Digital acknowledgement of policies, contracts and offer letters; e-sign integration where required; tracked acceptance.
+Sample user stories
+- As HR, I get a report and alerts of all clinical licences expiring in 60 days and chase renewals before they lapse.
+- As the system, I block rostering a nurse to clinical duty when her mandatory infection-control training has expired.
+- As a compliance officer, I produce the credential and training evidence pack for a NABH audit in a few clicks.
+Value. Continuous, automated compliance replaces paper tracking — the hospital is always audit-ready and never caught out by an expired licence.
+
+#H2 21. Hospital-Specific Considerations
+These are the realities that make a hospital HRMS different from a generic one. Each has been designed into the modules above; they are collected here so the client can see they are explicitly handled.
+- 24×7 operations. Continuous shifts, night duty, and weekly-offs that fall on any day. Handled by flexible shifts (Section 13), shift differentials in payroll (Section 10) and shift-aware attendance (Section 11).
+- Clinical vs. non-clinical staff. Doctors, nurses and technicians have credential, rostering and allowance needs that admin, housekeeping and security staff do not. The role model and employment types distinguish them, and policies apply differently per group.
+- Credential & licence compliance. No clinician works without a valid licence. Credential tracking, expiry alerts and rostering gates (Section 20) enforce this continuously.
+- Department coverage & ratios. Wards, ICU and OT must meet minimum staffing and skill mix every shift. Coverage rules in rostering (Section 13) warn and block understaffing, and live dashboards show coverage vs. requirement.
+- Duty rosters & on-call. On-call/standby duty, locum and visiting-consultant arrangements are scheduled and paid correctly.
+- Multi-facility & staff rotation. Staff may rotate between units or facilities; multi-geo-fence attendance, facility-scoped policies and group roll-up reporting support this.
+- Accreditation (NABH / JCI). Accreditation requires evidence of credentialing, mandatory training, duty rosters and HR policies. The system keeps this evidence and produces audit-ready reports.
+- Fatigue & safety rules. Minimum rest between shifts, maximum consecutive nights and weekly-hour caps are enforced to protect patient and staff safety.
+- Data privacy. Staff and health-adjacent data are sensitive. The system aligns with applicable privacy law — for example HIPAA-style safeguards, India's DISHA/DPDP principles, or GDPR — with encryption, access control and audit (Section 24).
+- High-volume, low-friction attendance. Hundreds of staff punch within minutes at shift change; geo-fenced mobile and kiosk punching are built to handle peaks without queues.
+Design stance. Where a generic HRMS would need heavy customisation to fit a hospital, these behaviours are first-class features here, configurable per facility without code changes.
+
+#H2 22. Database Design (MongoDB)
+Data is modelled as MongoDB collections that mirror the modules. The design favours document embedding for data read together (an employee's contacts, documents, credentials) and references for data that scales independently (attendance punches, payroll runs).
+Core collections
+Collection
+ | Holds
+ | Key fields / references
+ | 
+facilities
+ | Hospitals/branches
+ | name, address, geo-fence (centre/radius or polygon), holiday calendar
+ | 
+departments
+ | Departments per facility
+ | name, type (ICU/OT/ward/lab…), facility_id, head (employee_id)
+ | 
+employees
+ | Employee master
+ | employee_id, personal, contact[], employment, bank, statutory IDs, credentials[], documents[], status
+ | 
+roles
+ | Roles & permissions
+ | name, permissions[], data_scope
+ | 
+users
+ | Login accounts
+ | employee_id, username, password_hash, role_ids[], MFA, status
+ | 
+shifts
+ | Shift templates
+ | name, start, end, break, night window, differentials
+ | 
+rosters
+ | Assignments
+ | employee_id, department_id, shift_id, date, status, swap_ref
+ | 
+attendance
+ | Daily attendance
+ | employee_id, date, check_in/out {time, lat, lng, source}, shift_id, hours, overtime, exceptions
+ | 
+attendance_devices
+ | Devices
+ | device_id, facility_id, type, status, last_sync
+ | 
+device_punch_logs
+ | Raw device punches
+ | device_id, employee_id, timestamp, source, resolved
+ | 
+leave_types / leave_requests
+ | Leave config & requests
+ | type, policy; employee_id, dates, status, approver chain
+ | 
+salary_structures
+ | Pay structures
+ | grade/facility, components[] (earning/deduction, formula)
+ | 
+payroll_runs
+ | Payroll cycles
+ | period, status, totals, locked
+ | 
+payslips
+ | Per-employee pay
+ | employee_id, run_id, earnings[], deductions[], net, pdf_ref
+ | 
+recruitment
+ | Requisitions & candidates
+ | requisition, candidate, stage, documents
+ | 
+performance
+ | Appraisals & goals
+ | employee_id, cycle, goals[], ratings, status
+ | 
+documents
+ | Document vault
+ | employee_id, type, file_ref, version, expiry, verification
+ | 
+compliance_alerts
+ | Expiry/compliance
+ | employee_id, item, due_date, status
+ | 
+audit_log
+ | Audit trail
+ | user_id, action, entity, before/after, timestamp, ip
+ | 
+notifications
+ | Messages
+ | user_id, channel, template, status
+ | 
+Design notes
+- Embedding vs. reference. Contacts, credentials and documents embed inside employees for fast single-read; high-volume time series (attendance, device_punch_logs, payslips) are separate collections referencing employee_id.
+- Indexing. Compound indexes on employee_id + date (attendance, rosters), facility_id + department_id, run_id (payslips), and TTL/date indexes where appropriate. Geo index (2dsphere) on facility geo-fences for location checks.
+- Transactions. Multi-document transactions protect payroll runs and settlement so pay data stays consistent.
+- Data integrity. Validation via Pydantic/JSON-schema at the API layer and MongoDB schema validation on critical collections.
+- Scale & retention. Replica set for availability; sharding on facility_id/employee_id if the group grows large; archival policies for old attendance and payslips.
+Schemas above are representative; final field lists are confirmed during detailed design.
+
+#H2 23. API Design & Integration
+The back-end exposes a versioned REST API (auto-documented with OpenAPI/Swagger). The React web app, React Native mobile app and third-party integrations all consume the same API, so behaviour and permissions are consistent everywhere.
+Conventions
+- Base path /api/v1; resource-oriented URLs; JSON request/response.
+- Standard verbs: GET (read), POST (create), PUT/PATCH (update), DELETE (remove).
+- Auth via JWT bearer tokens (access + refresh); every call is authorised against the caller's role and data scope.
+- Pagination, filtering and sorting on list endpoints; consistent error envelope with codes.
+- Rate limiting on public/auth and high-volume endpoints (e.g. punch).
+Representative endpoints
+Module
+ | Endpoint (example)
+ | Purpose
+ | 
+Auth
+ | POST /auth/login, POST /auth/refresh
+ | Login, token refresh
+ | 
+Employees
+ | GET/POST /employees, GET/PATCH /employees/{id}
+ | Manage employee master
+ | 
+Attendance
+ | POST /attendance/punch
+ | Geo-fenced check-in/out (lat/lng, source)
+ | 
+Attendance
+ | GET /attendance?employee&from&to
+ | Attendance history
+ | 
+Devices
+ | POST /attendance/devices/logs
+ | Kiosk or terminal pushes punch logs
+ | 
+Shifts/Roster
+ | GET/POST /rosters, POST /rosters/{id}/swap
+ | Build roster, request swap
+ | 
+Leave
+ | GET /leave/balance, POST /leave/requests, POST /leave/requests/{id}/approve
+ | Leave self-service and approval
+ | 
+Payroll
+ | POST /payroll/runs, POST /payroll/runs/{id}/approve, GET /payslips/{id}
+ | Run payroll, approve, fetch payslip
+ | 
+Compliance
+ | GET /compliance/expiring?days=60
+ | Upcoming credential expiries
+ | 
+Reports
+ | GET /reports/{type}?filters
+ | Generate/export reports
+ | 
+Integration mechanisms
+- Webhooks for events (punch received, leave approved, payroll locked) so external systems can react.
+- Device connector (push listener / scheduled pull) for on-prem kiosks and terminals.
+- File exchange for bank salary files and statutory outputs.
+- SSO via OAuth2/SAML; SMS/email/WhatsApp gateway APIs for notifications.
+- Accounting / HIS integration via REST or file, as agreed (Section 26).
+Security of the API. TLS everywhere, token expiry and rotation, scope checks on every endpoint, input validation, and audit logging of sensitive calls (Section 24).
+
+#H2 24. Security, Privacy & Compliance
+The platform holds sensitive staff data, so security is designed in from the start, not added later. The controls below protect confidentiality, integrity and availability, and align with healthcare and data-protection expectations.
+Authentication & access
+- JWT-based authentication with short-lived access tokens and refresh rotation.
+- Role-based access control with data scope enforced on every API call (Section 6).
+- Optional multi-factor authentication and SSO (SAML/OAuth with the hospital's IdP).
+- Strong password policy, lockout on repeated failures, and device binding on mobile.
+Data protection
+- Encryption in transit (TLS 1.2+) and at rest (database and file storage encryption).
+- Sensitive fields (bank, statutory IDs) encrypted/masked; passwords hashed (bcrypt/argon2).
+- No biometric (fingerprint/face) data is collected; attendance device and kiosk logs are transported over encrypted channels.
+- Principle of least privilege; secrets held in a secrets manager, not in code.
+Privacy & regulatory alignment
+- Designed to align with applicable regulation — HIPAA-style safeguards for health-sector employers, GDPR, and India's DPDP Act / DISHA principles: lawful basis, consent where required, data-subject rights, data minimisation and retention limits.
+- Configurable data residency so data can be hosted in the required jurisdiction.
+- Clear data-retention and deletion policies per record type.
+Monitoring, audit & resilience
+- Audit trail of every sensitive action (who/what/when/before-after), tamper-evident and exportable.
+- Centralised logging and security monitoring; alerting on anomalies.
+- Backups (automated, encrypted, tested restores) and disaster recovery with defined RPO/RTO (Section 27).
+- Regular vulnerability scanning, dependency patching and periodic penetration testing.
+Application security
+- Input validation, output encoding and protection against OWASP Top 10 (injection, XSS, broken access control, etc.).
+- Rate limiting and anti-automation on auth and punch endpoints.
+- Secure SDLC: code review, static analysis, and security testing before release.
+Specific certifications and the exact regulatory scope are confirmed with the client based on their jurisdiction and accreditation requirements.
+
+#H2 25. Non-Functional Requirements
+These quality attributes apply across all modules and are part of acceptance.
+Attribute
+ | Requirement
+ | 
+Performance
+ | Common screens load within ~2 seconds; a punch is acknowledged within ~1 second; payroll for a few thousand staff completes within the agreed window.
+ | 
+Scalability
+ | Horizontally scalable back-end and database; supports growth from one facility to a multi-hospital group and thousands of concurrent users at shift change.
+ | 
+Availability
+ | Target 99.5%+ uptime; redundant services and database replica set; no single point of failure for critical paths.
+ | 
+Reliability
+ | Offline-tolerant mobile punching; retries and idempotency on critical operations; consistent payroll via transactions.
+ | 
+Usability
+ | Clean, role-specific UI; minimal clicks for daily tasks; mobile-first for staff; helpful validation and error messages.
+ | 
+Accessibility
+ | Web UI follows WCAG 2.1 AA guidance (contrast, keyboard navigation, screen-reader labels).
+ | 
+Localization
+ | Multi-language support and local date/number/currency formats; configurable per facility.
+ | 
+Compatibility
+ | Latest Chrome, Edge, Firefox, Safari on web; Android and iOS (recent versions) for the app.
+ | 
+Maintainability
+ | Modular, documented codebase; configuration over customisation; automated tests and CI/CD.
+ | 
+Security
+ | As specified in Section 24.
+ | 
+Auditability
+ | Full audit trail on sensitive actions; exportable for compliance.
+ | 
+Supportability
+ | Monitoring, logging and alerting; clear runbooks; defined support SLAs (Section 29).
+ | 
+Capacity assumptions (to confirm). Number of facilities, total headcount, peak concurrent users, number of attendance devices and expected monthly attendance volume will be confirmed at kickoff and used to size infrastructure.
+SLAs. Response and resolution targets by severity (critical/high/medium/low) are agreed in the support contract (Section 29).
+
+#H2 26. Third-Party Integrations
+The platform integrates with the external systems a hospital already relies on, so the HRMS fits into the existing landscape rather than replacing everything.
+Integration
+ | Purpose
+ | Method
+ | 
+Attendance kiosks & devices
+ | Kiosk, card and GPS attendance
+ | Secure device connector (push / pull)
+ | 
+Banking
+ | Salary disbursement
+ | Bank-specific NEFT/ACH salary file export; optional payment API
+ | 
+SMS gateway
+ | OTP, alerts, reminders
+ | Provider REST API
+ | 
+Email (SMTP/API)
+ | Payslips, notifications, approvals
+ | SMTP or provider API
+ | 
+WhatsApp Business
+ | Notifications where used
+ | Business API
+ | 
+SSO / Identity provider
+ | Single sign-on
+ | SAML / OAuth2 (e.g. Azure AD)
+ | 
+Accounting (Tally / QuickBooks / ERP)
+ | Post payroll costs to the ledger
+ | File export or API
+ | 
+HIS / EMR (optional)
+ | Align duty rosters with clinical scheduling
+ | REST / HL7 / file, as feasible
+ | 
+Payment gateway (optional)
+ | Reimbursement payouts
+ | Gateway API
+ | 
+Government / statutory portals
+ | PF/ESI/PT/TDS returns
+ | Statutory-format file outputs
+ | 
+Integration principles
+- Loosely coupled: integrations go through well-defined APIs, connectors and webhooks so one system changing does not break the HRMS.
+- Secure: authenticated, encrypted channels; least-privilege credentials stored in a secrets manager.
+- Resilient: retries, buffering and monitoring so a temporary outage of an external system does not lose data.
+- Confirmed scope: the exact device models, bank formats and systems to integrate are finalised with the client during detailed design; the list above is representative.
+Note on clinical systems. HIS/EMR integration is for scheduling and roster alignment only; the HRMS does not store or process patient clinical data.
+
+#H2 27. Deployment & Infrastructure
+The system is cloud-hosted, containerised and automated, so it is reliable, scalable and easy to update. On-premise or hybrid hosting is also supported where the client requires data to stay in-house.
+Hosting & runtime
+- Cloud on AWS or Azure (client's preference), or on-premise/hybrid if required.
+- Containers (Docker) for every service; orchestration with Kubernetes or a managed container service for scaling and resilience.
+- Managed MongoDB (Atlas) or self-managed replica set; Redis for cache/queue; object storage (S3/Blob) for files.
+Environments
+- Development, Staging/UAT and Production, kept separate with their own data.
+- Infrastructure-as-code for repeatable, auditable environment setup.
+CI/CD
+- Git-based workflow; automated build, test and deployment pipelines.
+- Automated tests (unit, integration) gate releases; staged rollout to production.
+Monitoring & operations
+- Centralised logging, metrics and alerting (uptime, errors, performance, device-sync health).
+- Health checks and auto-restart; autoscaling at peak (shift-change punch spikes).
+Backup & disaster recovery
+- Automated, encrypted backups with periodic tested restores.
+- Defined RPO (recovery point) and RTO (recovery time) objectives; cross-zone/region redundancy for production.
+- Documented DR runbook.
+Mobile distribution
+- Android via Google Play (or managed/MDM distribution); iOS via App Store (or enterprise/MDM).
+- Staged app releases and forced-update support for critical fixes.
+Capacity & cost. Infrastructure is sized to the confirmed headcount, facilities and peak load (Section 25); the cloud model keeps cost proportional to usage and scales as the group grows.
+Final hosting choice, region and sizing are agreed with the client; estimates are provided separately in the commercial proposal.
+
+#H2 28. Project Phases & Milestones
+The project is delivered Agile, in phases, so the hospital sees working software early and pays against milestones. Each phase ends in a demo, UAT and sign-off before the next begins. The scope of each phase is confirmed with the client before it begins.
+Phase
+ | Focus
+ | Key deliverables
+ | 
+1. Discovery & Design
+ | Requirements, UX/UI, architecture, data model
+ | Signed-off requirements, wireframes, architecture & DB design, project plan
+ | 
+2. Foundation & Core HR
+ | Platform setup, employee master, org structure, RBAC & logins
+ | Running environments, Core HR module, role-based login, company admin
+ | 
+3. Attendance & Shifts
+ | Geo-fenced attendance, flexible shifts & roster
+ | Attendance + geo-fence, shift/roster engine
+ | 
+4. Payroll & Leave
+ | Salary structures, statutory, payroll runs, leave management
+ | Payroll engine, payslips, bank/statutory files, leave module
+ | 
+5. Recruitment, Performance & Mobile App
+ | ATS & onboarding, appraisals, employee mobile app
+ | Recruitment/onboarding, performance module, Android & iOS app
+ | 
+6. Analytics, Integrations, UAT & Go-live
+ | Dashboards, reports, integrations, data migration, training
+ | Reports/dashboards, integrations, migrated data, trained users, production go-live
+ | 
+Delivery sequence. Phases run in the order above, and later phases can overlap earlier ones where dependencies allow. The plan commits to the sequence of work and the milestones below; the scope of each phase is confirmed with the client before it begins.
+Methodology
+- Agile/Scrum with iterative sprints; sprint demos keep the client involved throughout.
+- A prioritised backlog; each phase closes with UAT and formal sign-off.
+- Continuous integration and staged releases; critical modules (attendance, payroll) get a parallel-run before go-live.
+- Governance: regular steering reviews, a shared backlog/issue log, and a change-request process for scope changes.
+Key milestones — design sign-off · Core HR live · attendance & shifts live · first successful payroll run · mobile app released · go-live · end of warranty/transition to support.
+
+#H2 29. Deliverables & Acceptance Criteria
+Each phase produces concrete, reviewable deliverables, and the client accepts them against clear criteria before the project moves on.
+Deliverables
+- Source code for the React web app, React Native mobile app and Python back-end, in the client's repository.
+- MongoDB schema and configured environments (dev, UAT, production).
+- Deployed, running system on the agreed cloud/infrastructure.
+- Mobile apps published to the relevant stores or distributed via MDM.
+- Configuration of facilities, roles, policies, shifts, leave and salary structures.
+- Data migration of existing employee and reference data.
+- Documentation: solution/architecture, API (OpenAPI), admin and user guides.
+- Training: admin, HR, payroll and manager training; train-the-trainer materials.
+- Test artefacts: test cases, UAT sign-off, and (where agreed) security test results.
+Acceptance approach
+- Each module is demonstrated and tested in UAT by nominated client users.
+- Acceptance is against the requirements in this document and agreed test cases.
+- Defects are logged, triaged by severity, and fixed; critical/high defects must be cleared before go-live.
+- A go/no-go review precedes each production release.
+Acceptance criteria (summary)
+Area
+ | Criterion
+ | 
+Functional
+ | Each module performs the specified features and passes agreed UAT test cases
+ | 
+Attendance/payroll accuracy
+ | Punches, roster-linked hours and pay calculations are correct on sample data
+ | 
+Compliance
+ | Statutory outputs and credential alerts generate correctly
+ | 
+Performance
+ | Meets the targets in Section 25 under expected load
+ | 
+Security
+ | No critical/high findings open at go-live
+ | 
+Usability
+ | Nominated users can complete key tasks on web and mobile without assistance
+ | 
+Warranty & support
+- A warranty period after go-live covers defect fixes at no extra cost.
+- Ongoing support/AMC with defined SLAs (by severity), channels and hours is offered under a separate support agreement.
+- Enhancements beyond the agreed scope are handled through a change-request process.
+
+#H2 30. Assumptions, Risks & Dependencies
+This section states what the plan assumes, the main risks and how they are managed, so there are no surprises later.
+Assumptions
+- The client provides timely access to users, data, existing policies and decision-makers.
+- Biometric device models and bank/statutory formats are shared early for integration.
+- The client confirms the applicable regulations and hosting jurisdiction.
+- Required third-party accounts (SMS/email/WhatsApp, cloud, app-store) are available.
+- Headcount, facilities and peak-load figures are provided for sizing.
+Dependencies
+- Availability of biometric hardware and network connectivity at facilities.
+- Bank cooperation for salary-file format and testing.
+- IdP details for SSO, and any HIS/EMR access for optional integration.
+- Nominated client testers for UAT within the agreed timeline.
+Key risks & mitigation
+Risk
+ | Impact
+ | Mitigation
+ | 
+Scope creep
+ | Delays, cost
+ | Signed-off scope (this document); change-request process
+ | 
+Device and kiosk integration variance
+ | Integration delays
+ | Early device confirmation; connector abstraction; pilot one device first
+ | 
+Data migration quality
+ | Payroll/attendance errors
+ | Data cleansing, validation and parallel-run before go-live
+ | 
+Regulatory/compliance changes
+ | Rework
+ | Parameterised rules; configuration not code
+ | 
+User adoption
+ | Low usage, manual fallback
+ | Mobile-first UX, training, champions, phased rollout
+ | 
+Peak-load punch spikes
+ | Slow attendance at shift change
+ | Load testing, autoscaling, offline-tolerant punch
+ | 
+Data security breach
+ | Legal, reputational
+ | Encryption, RBAC, audit, pen-testing, monitoring (Section 24)
+ | 
+Availability of client stakeholders
+ | Delays
+ | Agreed governance, named owners, regular reviews
+ | 
+Governance. A steering/review cadence, named owners on both sides, and a shared issue/change log keep risks visible and decisions timely throughout the project.
+
+#H2 31. Additional Functional Modules (Developer Implementation Specification)
+This part extends the modules above with the full set from the detailed developer implementation specification — 19 functional features with workflows, data, APIs, rules and acceptance. Several overlap with modules already specified (Sections 9–20); the map below shows where each of the 19 is covered, and the sub-sections that follow specify the additional modules in developer-ready detail.
+Important. Items marked Confirm are not approved business rules. HR/Finance must confirm policy-dependent logic (attendance penalties, leave, allowance, reimbursement limits, salary, tax, payroll) in writing before implementation. One canonical Employee Master record is used across every module — no duplicate employee identities.
+#
+ | Feature
+ | Where it is covered
+ | 
+1
+ | Recruitment Management
+ | Section 16
+ | 
+2
+ | Attendance & Leave Management
+ | Sections 11 & 14
+ | 
+3
+ | Employee Separation
+ | New — 31.1
+ | 
+4
+ | Employee Onboarding
+ | Section 16
+ | 
+5
+ | Travel & Travel Allowance
+ | New — 31.2
+ | 
+6
+ | IT & HR Assistance
+ | New — 31.3
+ | 
+7
+ | Employee Document Uploads
+ | Section 20
+ | 
+8
+ | Job Portal
+ | New — 31.4
+ | 
+9
+ | Directors Contact Book
+ | New — 31.5
+ | 
+10
+ | Birthday Notifications
+ | New — 31.6
+ | 
+11
+ | Complaint Board & Feedback
+ | New — 31.7
+ | 
+12
+ | Tickets & My Requests
+ | New — 31.8
+ | 
+13
+ | Reimbursement
+ | New — 31.9
+ | 
+14
+ | Approvals & Reports
+ | New — 31.10
+ | 
+15
+ | Custom Fields & Master Data
+ | New — 31.11
+ | 
+16
+ | Allowance Calculation
+ | New — 31.12
+ | 
+17
+ | Employee Bank Details
+ | New — 31.13
+ | 
+18
+ | Payslip Generation
+ | Section 10
+ | 
+19
+ | ISO & Compliance
+ | New — 31.14
+ | 
+
+#H3 31.1 Employee Separation
+Purpose. Control resignation and exit activities with clearance and record retention.
+Workflow. Employee/HR initiates exit (reason, dates, proposed last working day) → manager/HR confirms notice period and LWD → clearance tasks route to IT, Finance and Admin → HR records exit interview/documents and completes separation.
+Key data. Separation (employee_id, initiated_by, reason_category, submitted_at, proposed_lwd, confirmed_lwd, status); Clearance task (department, owner, due_date, status, completed_at); Exit record (handover_status, exit_interview, document_refs, separation_date).
+APIs. POST /separations, POST /separations/{id}/approve, POST /separations/{id}/clearance-tasks, PATCH /clearance-tasks/{id}, POST /separations/{id}/complete.
+Rules. No hard-delete of employee history; only authorised HR finalises; revoke application access at the approved time; retain records per policy.
+Acceptance. Exit reviewed, clearance tasks completed and separation finalised by HR; history stays available to permitted users.
+Confirm. Who initiates exit, notice rules, clearance departments, final-settlement dependency, access-revocation timing.
+
+#H3 31.2 Travel & Travel Allowance
+Purpose. Request and approve official travel, then record eligible expenses and allowance.
+Workflow. Employee submits purpose, destination, dates, mode and estimated cost → manager/HR/Finance approves per policy → approved trip captures actual expenses and bills → Finance reviews and settles eligible amount.
+Key data. Travel (employee_id, purpose, origin, destination, departure_at, return_at, mode, estimated_cost, cost_center, status); Expense (expense_type, amount, currency, receipt_file, expense_date); Allowance rule (eligibility, grade/location/mode, per_diem, effective dates).
+APIs. POST /travel-requests, POST /travel-requests/{id}/approve, POST /travel-requests/{id}/expenses, GET /travel-allowance/estimate, POST /travel-requests/{id}/settle.
+Rules. Keep estimated, approved and actual amounts separate; do not hard-code rates before HR approval; validate dates, duplicate claims and receipts.
+Acceptance. Employee submits request; approver decides; approved trip records actuals; Finance closes settlement.
+Confirm. Travel modes, domestic/international scope, per-diem rules, approval limits, receipt policy (and the handwritten abbreviation resembling “NCTC”).
+
+#H3 31.3 IT & HR Assistance (Service Desk)
+Purpose. Provide IT and HR support requests through controlled, correctly-routed queues.
+Workflow. Employee selects IT or HR category/subcategory, enters subject, description, priority and attachment → system routes to the correct team → agent assigns, responds, asks for more information and resolves.
+Key data. Request (request_no, requester_id, category, subcategory, subject, description, priority, assigned_team, assigned_to, status, created_at, resolved_at); Comment (request_id, author_id, message, file_ref, visibility).
+APIs. POST /assistance-requests, GET /assistance-requests/mine|queue, POST /{id}/assign, POST /{id}/comments, PATCH /{id}/status.
+Rules. Employees see own requests; agents see authorised team requests; HR-private items are never visible to IT; restrict file types and size.
+Acceptance. Employee submits and tracks an IT/HR request; the correct team assigns, responds and resolves.
+Confirm. Shared vs separate IT/HR workflows, categories, priorities, SLA, confidential-HR handling.
+
+#H3 31.4 Job Portal
+Purpose. Publish approved vacancies and collect candidate applications (internal/public).
+Workflow. Recruiter publishes an approved vacancy → candidate views the job and submits application/contact/resume → system confirms submission and creates an application → recruiter processes it in Recruitment Management (Section 16).
+Key data. Job (requisition_id, title, description, location, type, published_at, closing_at, visibility, status); Application (job_id, candidate_id, submitted_at, resume_ref, consent_version, source, status).
+APIs. GET /portal/jobs, GET /portal/jobs/{slug}, POST /portal/jobs/{id}/apply, POST /admin/jobs/{id}/publish, PATCH /admin/jobs/{id}/close. Public portal APIs are kept separate from authenticated internal APIs.
+Rules. Only approved jobs publish; validate closing date and required fields; add rate-limiting and a candidate privacy notice.
+Acceptance. Users view active jobs and apply; recruiter receives the application in the recruitment pipeline.
+Confirm. Public vs internal portal, branding/domain, candidate login, application questions, external job-board integrations.
+
+#H3 31.5 Directors Contact Book
+Purpose. Maintain a permission-controlled directory of directors' official contacts.
+Workflow. Authorised admin creates/updates entries → permitted users search and view → sensitive fields are hidden from roles without access.
+Key data. Contact (name, designation, department/company, official_email, official_phone, office_location, notes, visibility, active_status).
+APIs. GET /director-contacts, GET /director-contacts/{id}, POST/PATCH /director-contacts, DELETE /director-contacts/{id}.
+Rules. Restrict edit/delete to designated admins; store official business details only; audit changes.
+Acceptance. Admin maintains entries; permitted users see only the fields allowed for their role.
+Confirm. Directors-only vs organisation-wide contact book; visibility of personal/mobile numbers.
+
+#H3 31.6 Birthday Notifications
+Purpose. Send birthday reminders based on employee preferences and organisation policy.
+Workflow. A scheduled job checks active employees' birthdays in the configured timezone → sends in-app and optional email notification to the approved audience → respects employee visibility/preferences.
+Key data. Employee birthday date (restricted), birthday_visibility, preference; Notification (recipient, event, scheduled_for, sent_at, delivery_status, dedupe_key).
+APIs. GET /notifications, PATCH /employees/me/birthday-preference, plus the scheduled birthday job.
+Rules. Do not expose full date of birth to users who only need the reminder; send once per recipient/event (dedupe); support opt-out.
+Acceptance. On a birthday, the configured audience receives one notification; visibility setting is respected.
+Confirm. Audience (all/team/HR/manager), channels (in-app/email), opt-out policy.
+
+#H3 31.7 Complaint Board & Feedback
+Purpose. Let employees raise concerns or feedback with confidentiality controls.
+Workflow. Employee submits complaint/feedback with category/confidentiality → system routes to an authorised reviewer → reviewer assigns, investigates, requests information and closes with action notes → employee sees status only where policy allows.
+Key data. Case (case_no, type, category, subject, description, submitter_id, confidentiality, status, assigned_to, created_at); Action (case_id, action, note, actor_id, visibility, timestamp).
+APIs. POST /employee-cases, GET /employee-cases/mine|queue, POST /{id}/assign, POST /{id}/actions, PATCH /{id}/close.
+Rules. Strong access control; confidential complaints are not visible to managers by default; do not promise anonymity unless identity metadata is genuinely protected.
+Acceptance. Employee submits a case; authorised reviewers access it; status/actions are auditable.
+Confirm. Anonymous mode, confidentiality levels, escalation, response SLA, employee status visibility.
+
+#H3 31.8 Tickets & My Requests
+Purpose. Provide a common request-tracking lifecycle and the employee's personal request history.
+Workflow. Employee creates a request and gets a reference number → system routes to a category queue and assigns an owner → agent updates status/comments and the requester is notified → “My Requests” lists everything the employee is allowed to see.
+Key data. Ticket (ticket_no, requester_id, module/category, subject, description, priority, status, assigned_team, assigned_to, due_at); Ticket event (ticket_id, event_type, old/new value, actor_id, comment, timestamp).
+APIs. POST /tickets, GET /tickets/mine|queue, GET /tickets/{id}, POST /{id}/assign, POST /{id}/comments, PATCH /{id}/status, POST /{id}/reopen.
+Rules. Immutable status history; verify requester/agent access; define who can assign, resolve, close and reopen.
+Acceptance. Employee sees own requests; agents see the authorised queue; status and comments appear in a timeline.
+Confirm. Whether IT/HR Assistance, Tickets and My Requests share one ticket engine, and whether complaints/reimbursements appear in the same view.
+
+#H3 31.9 Reimbursement
+Purpose. Submit, review, approve and track employee expense claims (extends payroll, Section 10).
+Workflow. Employee submits expense date, category, amount, purpose and receipt → manager checks business purpose and Finance checks policy/duplicates → approver approves/rejects/requests clarification → Finance records payment date/reference and marks paid.
+Key data. Claim (claim_no, employee_id, expense_date, category, purpose, amount, currency, cost_center, receipt_ref, status); Payment (claim_id, approved_amount, payment_date, payment_reference, paid_by).
+APIs. POST /reimbursements, GET /reimbursements/mine, POST /{id}/submit|approve|reject, POST /{id}/mark-paid.
+Rules. Separate claimed vs approved amounts; validate receipt requirements; detect duplicate claims; payment action is Finance-only and audited.
+Acceptance. Employee submits a claim; manager/Finance decide; Finance records payment; employee sees status.
+Confirm. Eligible categories, limits, receipt thresholds, currency, approval route, accounting/payment integration.
+
+#H3 31.10 Approvals & Reports
+Purpose. Centralise approval tasks across modules and provide role-based reports (works with Sections 15 & 19).
+Workflow. A submission creates an approval task for the configured approver → approver reviews context and approves/rejects with comments → the source module updates transactionally and the requester is notified → authorised users generate filtered reports/exports.
+Key data. Approval (entity_type, entity_id, step_no, approver_id/role, decision, comments, decided_at, status); Report definition (report_name, filters, columns, access_roles, export_format).
+APIs. GET /approvals/mine, GET /approvals/{id}, POST /{id}/approve|reject, GET /reports/{key}, POST /reports/{key}/export.
+Rules. Prevent self-approval where policy forbids; enforce order/delegation/thresholds; apply row-level permissions to reports; audit exports.
+Acceptance. The correct approver receives the task; unauthorised approval is blocked; the decision updates the source record; reports respect role access.
+Confirm. Approval matrix per module, multiple levels, delegation/escalation, report catalogue, export formats.
+
+#H3 31.11 Custom Fields & Master Data
+Purpose. Let admins manage reference values and approved additional form fields (extends Company Administration, Section 15).
+Workflow. Admin maintains departments, designations, locations and categories → adds/edits/deactivates option values → configures allowed custom fields for selected forms/entities → forms render and validate the configured fields.
+Key data. Master (key, label, code, description, active, sort_order, effective dates); Custom field (entity_type, field_key, label, data_type, required, options_ref, validation_rule, visibility_roles, active).
+APIs. GET/POST/PATCH /admin/masters/{type}, GET/POST/PATCH /admin/custom-fields.
+Rules. No arbitrary SQL/schema edits from the UI — use controlled metadata/extension storage; deactivate referenced values instead of hard-deleting; schema changes stay developer-controlled.
+Acceptance. Admin maintains approved master values and custom fields; forms render and validate consistently.
+Confirm. Whether the handwritten “upload/delete” means CSV import, configurable fields or actual database columns.
+
+#H3 31.12 Allowance Calculation
+Purpose. Calculate employee allowances from HR-approved rules and inputs (feeds payroll, Section 10).
+Workflow. HR/Finance configures allowance types and effective-dated rules → system reads approved employee attributes/inputs (grade, location, travel days, etc.) → a calculation preview shows inputs, rule version and result → authorised payroll/Finance reviews and locks the period result.
+Key data. Rule (allowance_type, eligibility, calculation_method, rate/value, cap, frequency, effective dates); Calculation (employee_id, period, input_snapshot, rule_version, calculated_amount, approved_amount, status).
+APIs. GET/POST /allowance-rules, POST /allowance-calculations/preview, POST /allowance-calculations/run, POST /{id}/approve.
+Rules. Version rules; store calculation inputs for reproducibility; use decimal money values; do not modify locked periods without a reversal.
+Acceptance. Approved rules produce a repeatable preview; authorised user approves/locks; a calculation can be explained from stored inputs.
+Confirm. Allowance types/formulas, meaning of grade/experience/growth, attendance/travel dependencies, caps, frequency, tax treatment.
+
+#H3 31.13 Employee Bank Details
+Purpose. Maintain protected employee bank/payment details with verification.
+Workflow. Employee or authorised HR enters bank details/change request → system validates and optionally routes for verification → authorised Payroll/Finance uses verified details → change history is retained with restricted access.
+Key data. Bank detail (employee_id, account_holder_name, bank_name, account_number_encrypted/tokenized, IFSC/routing_code, account_type, verification_status, effective_from).
+APIs. GET /employees/me/bank-details, POST /employees/me/bank-details/change-request, GET /admin/bank-change-requests, POST /{id}/verify.
+Rules. Encrypt/tokenise the account number; mask display; restrict read access; never log full bank details; require strong authorisation for exports.
+Acceptance. Employee requests a change; authorised verifier approves; only permitted payroll users access payment details.
+Confirm. Edit permissions, verification documents, approver, bank-country support, payment integration.
+
+#H3 31.14 ISO & Compliance
+Purpose. Maintain compliance obligations, certificates, evidence, expiry reminders and corrective actions (extends Section 20).
+Workflow. Compliance officer registers a standard/control, owner, due date and review frequency → authorised user uploads certificate/evidence with issue/expiry dates → system flags upcoming expiry/overdue review → audit findings (and vulnerabilities, if in scope) are assigned, remediated and closed with evidence.
+Key data. Compliance item (title, standard/framework, control_ref, owner_id, status, review_frequency, next_review_date); Certificate (issuer, certificate_no, issue_date, expiry_date, scope, file_ref, status); Finding (source, severity, description, owner, due_date, remediation, evidence_ref, closure_status).
+APIs. GET/POST /compliance/items, POST /compliance/items/{id}/evidence, GET /compliance/expiring, POST /compliance/findings, PATCH /compliance/findings/{id}, POST /{id}/close.
+Rules. Restrict evidence; retain versions and audit logs; schedule expiry reminders; note that uploading a certificate alone does not prove organisational certification.
+Acceptance. Compliance officer registers an item, uploads evidence, receives expiry reminders and tracks findings to closure.
+Confirm. ISO standard(s)/scope, certificate tracking vs full compliance workflow, vulnerability tracking, and the unclear handwritten word “payload”.
+
+#H3 31.15 Shared Services & Implementation Notes
+These cross-cutting rules apply to every module above and tie back to the technical sections of this document.
+- Reusable services. Build shared approval, notification, file-storage and audit services once; modules consume them rather than re-implementing (Sections 15, 23, 24).
+- Authorisation. Enforce role and record-level checks in the backend on every read/write/download; frontend hiding is not security (Section 6).
+- Audit. Record create, update, approval, rejection, download, export and privileged configuration changes (Section 24).
+- Files. Private storage, allow-listed types, size limits, malware scan where available, short-lived signed URLs; metadata in the database (Sections 20, 24).
+- Data integrity. Use database transactions for approvals, payment-status changes and lifecycle transitions; use background jobs for bulk notifications, exports and payslips; use idempotency keys where duplicate execution is harmful (Sections 22, 23).
+- Money & time. Decimal money values; store timestamps in UTC and render in the organisation timezone; define shift, payroll and attendance cut-offs (Sections 10, 11).
+- Build order. These modules fit the phased plan in Section 28: shared foundation first, then employee lifecycle, daily HR operations, travel & finance, payroll & reporting, and compliance & release.
+Governing principle. Do not implement policy-dependent calculations (attendance penalties, leave, travel allowance, reimbursement limits, salary, tax or payroll) on assumptions — obtain written HR/Finance approval first. The team can begin shared foundation and clearly-defined UI/API work while pending decisions are resolved.
+
+#H2 32. Appendix — Glossary & References
+Glossary
+Term
+ | Meaning
+ | 
+HRMS
+ | Human Resource Management System
+ | 
+ESS
+ | Employee Self-Service
+ | 
+RBAC
+ | Role-Based Access Control
+ | 
+Geo-fence
+ | A virtual boundary around a facility within which mobile punches are valid
+ | 
+Kiosk
+ | Shared attendance device or terminal at a department entry (no fingerprint/face)
+ | 
+Roster
+ | The schedule assigning staff to shifts
+ | 
+Shift differential
+ | Extra pay for night/weekend/less-desirable shifts
+ | 
+Comp-off
+ | Compensatory time off earned for extra/holiday working
+ | 
+LOP
+ | Loss of Pay (unpaid absence)
+ | 
+F&F
+ | Full-and-Final settlement at exit
+ | 
+PF / ESI / PT / TDS
+ | Statutory contributions and taxes (India context; parameterised)
+ | 
+NABH / JCI
+ | Hospital accreditation bodies (national / international)
+ | 
+HIPAA
+ | US health-data privacy and security standard
+ | 
+GDPR
+ | EU General Data Protection Regulation
+ | 
+DPDP / DISHA
+ | India data-protection / digital health data principles
+ | 
+JWT
+ | JSON Web Token (authentication)
+ | 
+SSO
+ | Single Sign-On
+ | 
+HIS / EMR
+ | Hospital Information System / Electronic Medical Record
+ | 
+RPO / RTO
+ | Recovery Point / Time Objective (disaster recovery)
+ | 
+UAT
+ | User Acceptance Testing
+ | 
+MDM
+ | Mobile Device Management
+ | 
+References
+- Horilla — open-source HRMS — design inspiration for a modular, open HRMS, adapted and extended here for hospital operations.
+- Applicable local labour, payroll and data-protection regulations (to be confirmed with the client for their jurisdiction).
+- Hospital accreditation standards (NABH / JCI) for HR and credentialing evidence.
+Next steps
+- Client reviews this document and shares feedback or comments inline.
+- Confirm scope, phases, headcount/facility figures and jurisdiction.
+- Finalise the commercial proposal and project plan.
+- Kick off Phase 1 (foundation and Core HR).
+This document is a living specification; it will be versioned as scope is confirmed and refined with the client.
