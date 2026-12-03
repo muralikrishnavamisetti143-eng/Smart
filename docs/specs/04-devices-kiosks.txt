@@ -1,0 +1,615 @@
+{"verdict":"allow","rev":23,"data":{"rev":23,"xml":"
+#H1 Attendance Devices & Kiosks — Module Specification (Hospital HRMS)
+As of  · Prepared by
+Module 4 of the Hospital HRMS. Complete developer-grade specification for the attendance capture layer — shared kiosks/tablets, mobile GPS, web, and optional access-card/RFID — that feeds clean punches into the Attendance module (Module 3). Covers all scenarios, frontend and backend, data model, APIs and inter-module links. No biometric (fingerprint/face) hardware is used.
+#H2 1. Module Overview & Purpose
+This module is the attendance capture layer: the devices and channels staff actually punch on, and the plumbing that gets those punches reliably into the system. It covers shared kiosks/tablets at department entries, the mobile app (GPS), the web, and optional access-card/RFID readers — and it manages, syncs and monitors them. It does not use biometric (fingerprint/face) hardware.
+Relationship to Module 3 (Attendance). Module 4 captures and delivers a clean punch; Module 3 validates and processes it (geo-fence/work-mode rules, shift matching, daily status, overtime). In short: this module answers “how did the punch get in, from which device?”; Module 3 answers “is it valid, and what does it mean for the day and for pay?” A punch captured here is handed to Attendance as an attendance event.
+What it owns
+Capture channels — kiosk/tablet, mobile GPS, web, optional access-card/RFID.
+Device & kiosk management — register devices, assign them to a facility/entry point, run them in locked kiosk mode, decommission them.
+Kiosk identification — how staff identify themselves at a shared device (employee code + PIN, QR, or card).
+Sync, de-duplication & offline buffering — getting punches up reliably, once, even over flaky networks.
+Device monitoring & health — which devices are online, last sync, and alerts when one drops.
+Where its inputs come from. Employee identity and enrolment references from Core HR (to resolve a kiosk/card punch to the right person). It hands captured punches to Attendance (Module 3) and device-health signals to IT/monitoring.
+Design rules. Every device is registered and authenticated; ingestion is idempotent and de-duplicated; captured time is checked for tampering; no biometric data is collected or stored; and a shared kiosk always identifies the person before accepting a punch.
+Audience. Backend and frontend developers, QA, IT/operations and HR owners.
+#H2 2. Scope & Objectives
+This module owns the hardware/channel side of attendance capture and the reliable delivery of punches. It does not interpret them — that is the Attendance module.
+In scope
+| #
+| Feature area
+| Covers
+| A
+| Capture channels
+| Kiosk/tablet, mobile GPS, web, optional access-card/RFID
+| B
+| Device & kiosk management
+| Register, assign, kiosk mode, lifecycle, decommission
+| C
+| Kiosk identification
+| Employee code + PIN, QR, or card at a shared device
+| D
+| Sync, de-dup, offline buffer
+| Push/pull sync, local buffering, idempotent + de-duplicated ingestion
+| E
+| Device monitoring & health
+| Online status, last sync, alerts, versions
+Out of scope (owned elsewhere)
+Geo-fence/work-mode validation, shift matching, daily status, overtime, regularisation → Attendance (Module 3).
+Employee identity and enrolment source of truth → Core HR (Module 1).
+Payroll calculation → Payroll (Module 2).
+Biometric fingerprint/face capture — explicitly not used anywhere in the system.
+Objectives
+Let staff punch quickly and reliably from the channel that suits them — a shared ward kiosk, their phone, the web, or an access card.
+Guarantee every punch reaches the system exactly once, even over poor connectivity, with no loss or duplication.
+Resolve every capture to the correct employee before it becomes an attendance event.
+Keep devices registered, authenticated, monitored and easy to manage across facilities.
+Hand clean, de-duplicated punches to the Attendance module for validation and processing.
+Boundary with Module 3. This module produces a raw-but-clean punch (who, when, which device/channel, optional location). Module 3 decides whether it is valid (geo-fence/work mode) and what it means. The two are separate so the capture infrastructure can evolve (new kiosk model, new channel) without changing attendance logic.
+#H2 3. Roles & Permissions
+Device administration is an IT/admin function; HR handles enrolment; employees only punch. Every action is backend-authorised with a data scope.
+| Action
+| Super Admin
+| IT / Device Admin
+| HR
+| Kiosk (device)
+| Employee
+| Register / decommission device
+| ✓
+| ✓
+| –
+| –
+| –
+| Assign device to facility / entry point
+| ✓
+| ✓
+| –
+| –
+| –
+| Configure kiosk mode & identification
+| ✓
+| ✓
+| –
+| –
+| –
+| Enrol employee on kiosk / issue card
+| ✓
+| ✓
+| ✓
+| –
+| –
+| Punch at kiosk
+| –
+| –
+| –
+| –
+| ✓ (identified)
+| Submit punch (device → server)
+| –
+| –
+| –
+| ✓ (device token)
+| ✓ (app token)
+| View device monitoring / health
+| ✓
+| ✓
+| View
+| –
+| –
+| Force sync / re-sync device
+| ✓
+| ✓
+| –
+| –
+| –
+| Map / revoke access card
+| ✓
+| ✓
+| ✓
+| –
+| –
+| View capture/device reports
+| All
+| All
+| HR scope
+| –
+| –
+| View audit log
+| ✓
+| ✓
+| –
+| –
+| –
+Device identity. Devices (kiosks, readers) authenticate with their own credential (a device token/certificate), separate from user logins. A kiosk is not a user — it submits punches on behalf of identified employees.
+Data scope. IT/Device Admin manage devices within assigned facilities; HR enrols staff within scope; employees punch for themselves only. Raw capture logs and device tokens are visible only to IT/admin, never to general users.
+Permission model. Fine-grained permissions (device.manage, device.assign, kiosk.configure, channel.enrol, device.monitor, device.sync, card.manage). Roles bundle them and may be facility-scoped. Device tokens carry only the capture.submit capability.
+#H2 4. Key Concepts & Entities
+Precise meanings used across the API, data model and UI.
+| Term
+| Meaning
+| Capture channel
+| A way a punch is captured: kiosk/tablet, mobile app, web, or access-card reader.
+| Device
+| A registered physical or logical endpoint that submits punches (a kiosk tablet, a card reader, or an app install).
+| Kiosk
+| A shared device at an entry point that many employees punch on, running a locked kiosk app.
+| Assigned device
+| A device tied to one person (e.g. their phone app install).
+| Kiosk mode
+| A locked-down app state: only the punch UI is available; the OS/other apps are blocked.
+| Identification
+| How a person proves who they are at a shared kiosk: employee code + PIN, QR, or access card.
+| Enrolment
+| Linking an employee to a channel — e.g. mapping an access-card number, or allowing kiosk punching.
+| Access card / RFID
+| An optional physical card/tag whose id maps to an employee (not biometric).
+| Connector / gateway
+| The secure service that receives punches from on-site devices and forwards them to ingestion.
+| Capture log (raw punch)
+| The raw record a device submits: device id, identified employee, timestamp, channel, optional location.
+| Sync
+| Moving buffered punches from a device to the server (push) and config/time to the device (pull).
+| Offline buffer
+| Punches stored locally on a device while offline, synced on reconnect.
+| De-duplication
+| Collapsing repeated/duplicate submissions of the same punch into one.
+| Idempotency key
+| A per-punch client id so re-sending a punch never creates a duplicate.
+| Heartbeat
+| A periodic signal from a device proving it is online.
+Capture-vs-attendance. A capture log is what this module stores; once resolved and de-duplicated it is handed to Module 3 as an attendance event. One is the raw delivery; the other is the validated business record.
+#H2 5. Feature Area A — Capture Channels
+Staff punch through whichever channel fits their situation. All channels feed the same ingestion and resolve to one employee; none uses fingerprint or face.
+The channels
+| Channel
+| How the person is identified
+| Location
+| Offline
+| Typical use
+| Kiosk / tablet
+| Employee code + PIN, QR, or access card at a shared device
+| Device's fixed location (entry point)
+| Yes — local buffer
+| Ward/department entries, shared on-site punching
+| Mobile app (GPS)
+| The logged-in employee on their own device
+| GPS at punch (lat/lng)
+| Yes — queued
+| On-site, field, WFH, hybrid staff
+| Web
+| The logged-in employee in a browser
+| Optional/none
+| No
+| Desk-based staff
+| Access-card / RFID (optional)
+| Card id mapped to an employee
+| Reader's fixed location
+| Via connector buffer
+| Where the hospital already uses entry cards
+Notes per channel
+Kiosk runs the locked kiosk app; it identifies each person, captures the punch, buffers if offline, and syncs in batches (Section 8). One kiosk serves many staff quickly at shift change.
+Mobile is the richest channel (GPS, offline queue) and is the primary one for Module 3's work-mode checks; the app install is a registered, assigned device.
+Web is for staff at a desk; location is usually not required (their work mode decides — Module 3).
+Access-card is optional: a swipe at a reader maps to the employee via the card mapping; it carries no biometric data and is only enabled where cards already exist.
+Explicitly excluded. No fingerprint, face or other biometric capture is used on any channel. Identification is by credential (PIN/QR), by the authenticated app session, or by a mapped card.
+Channel configuration. Which channels are enabled, and per-channel settings (PIN length, QR expiry, card system), are configured by IT/admin and can differ per facility (Confirm).
+#H2 6. Feature Area B — Capture Architecture & Device/Kiosk Management
+All channels feed one ingestion pipeline. On-site devices (kiosks, card readers) reach the cloud only through a secure connector; the mobile app and web talk to ingestion directly. Ingestion authenticates, de-duplicates and resolves each capture, then hands a clean punch to Attendance.
+Device & kiosk management
+Registration — every device is registered with a type, facility and entry point, and issued a scoped device token.
+Assignment — a device is tied to a facility/entry point (kiosks, readers) or to a person (app installs).
+Lifecycle — provision → active → (update) → decommission; decommission revokes the token.
+Connector — one secure gateway per site batches and forwards on-prem device traffic; it is the only inbound path from the hospital network.
+Why separate ingestion. Keeping capture/ingestion separate from attendance logic (Module 3) means new hardware or a new channel can be added without touching how attendance is validated or paid.
+#H2 7. Feature Area C — Kiosk Mode & Shared-device Identification
+A kiosk is a shared tablet at a ward or department entry that dozens of staff punch on at shift change. Because it is shared, it must identify each person quickly and securely, and it must be locked down.
+Kiosk mode (lockdown)
+The tablet runs the kiosk app in a locked state (single-app / kiosk mode via MDM): only the punch screen is available; the home screen, settings and other apps are blocked.
+The device authenticates to the server with a device token (not a user login) and is tied to a facility/entry point.
+Auto-returns to the identify screen after each punch; screen stays on during duty hours.
+Identifying the person (configurable)
+| Method
+| Flow
+| Notes
+| Employee code + PIN
+| Type code, enter a short PIN
+| Simple; PIN is per-employee, resettable; lockout on repeated failures
+| QR code
+| Show a personal QR from the mobile app; kiosk scans it
+| Fast; QR rotates/expires to prevent reuse
+| Access card
+| Tap an RFID card on the reader
+| Fastest; card id maps to employee
+Fast multi-user punching
+The flow is optimised for throughput: identify → confirm name/photo → one tap to punch in/out → instant confirmation → back to identify.
+A name (and optional photo from Core HR) is shown on identification so a mistaken code is caught before punching.
+Works offline: buffered locally and synced (Section 8).
+Security
+No biometric is used; identification is PIN/QR/card.
+PINs are stored hashed; QR tokens are short-lived; card ids are mapped, not sensitive dumps.
+A kiosk cannot browse or export data — it can only submit punches for identified employees.
+Rules
+A kiosk punch is accepted only after successful identification; an unidentified tap does nothing.
+The identified employee, device id and entry point are recorded on every kiosk capture.
+Identification method(s) per kiosk are configured by IT/admin (Confirm).
+#H2 8. Feature Area D — Sync, De-duplication & Offline Buffering
+Hospitals have patchy connectivity, so capture must never depend on a live network. Punches are buffered locally and synced reliably, exactly once.
+Offline buffering
+Every channel (kiosk, mobile, access-card via connector) stores a punch locally the instant it is made, with a captured timestamp and an idempotency key (client_punch_id).
+The buffer persists across app restarts and reboots; it has a configurable size/retention so a long outage does not lose punches (Confirm).
+Sync
+Push — buffered punches are sent to the server in batches on reconnect or on a schedule; the server acknowledges each so the device can clear it.
+Pull — the device periodically pulls config (enabled channels, PIN policy, assigned entry point) and a server time reference.
+On-prem readers sync through the connector/gateway; the connector is the only path from inside the network to the cloud ingestion.
+Idempotency & de-duplication
+Ingestion is idempotent: a punch with a repeated client_punch_id returns the existing record — re-sent batches never duplicate.
+De-dup window — repeated taps or multiple submissions of the same punch within a short window collapse to one capture.
+The resolver then hands a single clean punch per in/out event to Attendance (Module 3), which applies first-in/last-out.
+Time integrity
+The captured device time is kept, but compared to server time on sync; a large skew flags the punch for review (clock-tamper protection).
+Devices pull a server time reference to stay aligned.
+Rules
+No punch is lost: it is acknowledged before the device clears it.
+No punch is duplicated: idempotency key + de-dup window guarantee once-only.
+A punch that cannot be resolved to an employee (bad card, unknown code) is quarantined, not dropped, and surfaced to IT/HR.
+#H2 9. Feature Area E — Device Monitoring & Health
+If a ward kiosk is down at shift change, attendance silently fails there. Monitoring makes device health visible so IT can act before it affects staff.
+Device registry & dashboard
+A live list of all devices (kiosks, readers, registered app installs) with: facility/entry point, type, status (online/offline), last heartbeat, last successful sync, pending buffered count, app/firmware version, battery (where available).
+Filter by facility, type, status; search by device id/name.
+Health signals
+Heartbeat — each device pings periodically; missing heartbeats past a threshold mark it offline.
+Last sync — when it last delivered punches; a stale sync with a growing buffer is a warning.
+Version — flag devices on outdated app/firmware for update.
+Alerts
+Configurable alerts to IT when a device goes offline, hasn't synced in N minutes, or has a large unsynced buffer — especially for devices at critical entry points.
+An escalation if a kiosk at a key ward stays offline into a shift change.
+Actions
+Force a re-sync, push a config update, restart the kiosk app (via MDM), or decommission a device from the dashboard.
+Decommissioning revokes the device token so it can no longer submit punches.
+Rules
+Monitoring is read-only for most roles; actions (sync, config, decommission) require IT/admin permission.
+A device's health and sync history are retained for troubleshooting and audit.
+Alerts respect facility scope so the right IT team is notified.
+#H2 10. End-to-End Scenarios & User Stories
+The full set of capture/device scenarios, each with actor, steps, outcome and edge cases. Validation of the resulting punch happens in Module 3.
+S1 — Kiosk punch at ward entry. Actor: Nurse. Enters code + PIN (or taps card/QR) on the ward kiosk, confirms her name, taps punch-in. Outcome: capture stored and synced; handed to Attendance as an event. Edge: wrong code → name mismatch caught before punch.
+S2 — Mobile GPS punch. Actor: Field nurse. Punches in the app; location + time captured. Outcome: capture submitted (app token), forwarded to Attendance for work-mode validation. Edge: offline → queued and synced later (S5).
+S3 — Web punch. Actor: Admin staff. Punches in the browser. Outcome: capture submitted; Attendance applies the person's work mode. Edge: none on device; session must be authenticated.
+S4 — Access-card swipe. Actor: Technician. Taps the entry-card reader. Outcome: card id maps to the employee; capture goes via the connector to ingestion. Edge: unmapped card → quarantined and surfaced to IT/HR.
+S5 — Device offline then buffered sync. Actor: Kiosk. Network drops during a shift change; staff keep punching. Outcome: punches buffer locally; on reconnect they sync in a batch and are acknowledged; none lost. Edge: long outage near buffer limit → alert IT (S9).
+S6 — Duplicate punch collapse. Actor: Employee / device retry. The same punch is submitted twice (double tap or re-sync). Outcome: idempotency key + de-dup window keep exactly one capture. Edge: rapid in-out-in taps → collapsed; Attendance applies first-in/last-out.
+S7 — Enrol employee on kiosk / issue card. Actor: HR/IT. Sets a PIN or maps an access card to a new joiner. Outcome: the employee can now identify at kiosks / by card. Edge: re-issue on lost card revokes the old mapping.
+S8 — Device goes offline (alert). Actor: System → IT. A ward kiosk stops sending heartbeats. Outcome: marked offline; IT alerted (escalated if near shift change). Edge: staff fall back to the mobile app meanwhile.
+S9 — Shift-change rush. Actor: Many staff. Dozens punch at one kiosk within minutes. Outcome: fast identify-confirm-punch flow handles throughput; captures batch-sync. Edge: queue builds → app stays responsive; a second kiosk/app used.
+S10 — Lost / cloned card. Actor: HR/IT. A card is lost or suspected cloned. Outcome: the mapping is revoked immediately; further swipes are quarantined. Edge: a new card is issued and mapped.
+S11 — Device decommission. Actor: IT. Retires an old kiosk. Outcome: device token revoked; it can no longer submit; history retained. Edge: a decommissioned device still attempting to send is rejected and logged.
+S12 — Clock drift on device. Actor: Kiosk with a wrong clock. Submits punches with a skewed time. Outcome: server compares to server time; large skew flags the punches for review and the device pulls a time reference. Edge: persistent drift → flagged to IT.
+#H2 11. Data Model (MongoDB)
+This module owns the device and raw-capture collections. A capture_log is the raw delivery; once resolved and de-duplicated it produces an attendance_event in Module 3.
+| Collection
+| Purpose
+| Key fields
+| devices
+| Registered devices
+| device_id, name, type (kiosk/reader/app), facility_id, entry_point, token_ref, status, app_version, decommissioned
+| kiosks
+| Kiosk config
+| device_id, identification_methods[], lockdown, display_photo, assigned_entry_point
+| channel_enrollments
+| Employee-channel links
+| employee_id, channel, pin_hash, qr_secret, status
+| access_cards
+| Card mappings
+| card_uid, employee_id, status (active/revoked), issued_at
+| capture_logs
+| Raw punches (immutable)
+| capture_id, client_punch_id, device_id, channel, employee_id (resolved), direction, device_time, server_time, location?, dedup_key, status (ingested/duplicate/quarantined)
+| device_sync_status
+| Sync & health
+| device_id, last_heartbeat, last_sync, pending_count, battery, version
+capture_logs document (shape)
+Relationships. employee_id references Core HR employees; device_id references devices; a resolved, non-duplicate capture_log is forwarded to Attendance (attendance_events in Module 3) — the capture_id is kept on the event for traceability.
+Indexing
+capture_logs: unique on client_punch_id (idempotency); index on dedup_key (de-dup window); (device_id + server_time); status for quarantine review.
+devices: (facility_id + status); access_cards: unique on card_uid, index on employee_id.
+device_sync_status: device_id, last_heartbeat for the offline job.
+Integrity. Ingestion is idempotent (unique client_punch_id); de-dup collapses within the window; quarantined captures (unresolved employee) are retained, not dropped; raw capture_logs are immutable — corrections happen on the attendance event in Module 3, not here.
+#H2 12. API Specification
+REST under /api/v1. Devices authenticate with a device token limited to capture.submit; admin/user endpoints use the normal JWT + RBAC. Ingestion is idempotent via client_punch_id.
+| Method & path
+| Purpose
+| POST /devices · GET /devices
+| Register / list devices (admin)
+| PATCH /devices/{id} · POST /devices/{id}/decommission
+| Update / retire a device
+| POST /devices/{id}/token
+| Issue/rotate a device token
+| POST /capture/punch
+| Single kiosk/app punch (device or app token)
+| POST /capture/sync
+| Batch push of buffered punches; returns per-item ack
+| GET /capture/config
+| Device pulls config + server time
+| POST /devices/{id}/heartbeat
+| Device liveness ping
+| GET /devices/health
+| Monitoring dashboard data
+| POST /enrollments · POST /access-cards · POST /access-cards/{uid}/revoke
+| Enrol channel / map / revoke card
+| GET /capture/quarantine
+| Unresolved captures for review
+| GET /capture/reports/{key}
+| Device/channel reports
+Sample — kiosk punch
+<)
+{
+"client_punch_id": "k12-7781",
+"channel": "kiosk",
+"identify": { "method": "pin", "employee_code": "KMH-0423", "pin": "****" },
+"direction": "in",
+"device_time": "2026-03-10T08:58:10Z"
+}
+→ 201 { "capture_id": "cap_55a", "employee_id": "emp_0c9", "status": "ingested", "forwarded_to_attendance": true }]]>Sample — batch sync
+<)
+{ "punches": [ { "client_punch_id": "k12-7781", ... }, { "client_punch_id": "k12-7782", ... } ] }
+→ 200 { "results": [ { "client_punch_id": "k12-7781", "status": "ingested" }, { "client_punch_id": "k12-7782", "status": "duplicate" } ] }]]>Conventions. client_punch_id makes every submission idempotent (duplicate returns the same result). Errors (DEVICE_UNREGISTERED, DEVICE_REVOKED, IDENTIFY_FAILED, UNMAPPED_CARD, CLOCK_SKEW, FORBIDDEN). Device tokens are scoped and rotatable; OpenAPI auto-generated by FastAPI.
+#H2 13. Frontend Specification
+Three surfaces: the kiosk app (shared tablet), the device-admin web (IT), and the monitoring dashboard. The mobile employee punch UI lives in Module 3's app; this module provides its capture/sync plumbing.
+Kiosk app (React Native / tablet, kiosk mode)
+| Screen
+| Purpose
+| Identify
+| Big entry: employee code + PIN, QR scan, or card tap; shows name/photo to confirm
+| Punch
+| One large in/out action; instant confirmation; auto-return to Identify
+| Status strip
+| Online/offline indicator, pending buffered count, last sync
+| Admin unlock
+| Hidden admin gesture + PIN to exit kiosk mode (IT only)
+Optimised for speed and gloved/quick taps; large targets; clear success/failure feedback.
+Fully functional offline; buffers and shows pending count; syncs automatically.
+Device-admin web (React)
+| Screen
+| Purpose
+| Device registry
+| List/register devices; assign facility/entry point; issue/rotate tokens; decommission
+| Kiosk config
+| Identification methods, lockdown, show-photo, entry point
+| Enrolment & cards
+| Set PINs, map/revoke access cards
+| Map view
+| Devices placed by facility/entry point
+Monitoring dashboard (React)
+| Screen
+| Purpose
+| Device health
+| Online/offline, last sync, pending buffer, version, battery; filters
+| Alerts
+| Offline / stale-sync / large-buffer alerts with actions
+| Quarantine
+| Unresolved captures (bad card/code) to fix
+Behaviour & states. Loading skeletons, empty, error (retry); real-time health via polling/websocket; offline indicator on the kiosk; destructive actions (decommission, revoke card) confirmed.
+Role-based rendering. Kiosk app runs under a device token (no user browsing); admin/monitoring screens require IT/admin permission; HR sees enrolment and read-only health. The API enforces all of it.
+Accessibility & performance. Kiosk UI is high-contrast, large-text, single-task; web dashboards keyboard-navigable and WCAG 2.1 AA; times shown in the organisation timezone.
+#H2 14. Backend Specification (FastAPI)
+FastAPI + Pydantic over MongoDB (Motor). The core is a resilient ingestion pipeline that authenticates devices, de-duplicates captures, resolves them to employees, and forwards clean punches to Attendance.
+Layers
+Routers — /capture/*, /devices/*; thin, validate and delegate.
+Services — DeviceRegistryService, DeviceAuthService, IngestionService, DedupService, ResolverService, EnrollmentService, HealthMonitorService, ConnectorGateway.
+Repositories — per-collection access.
+Schemas — Pydantic models for punch, batch sync, device, enrolment.
+Device auth — validates device tokens (scoped to capture.submit); user endpoints use JWT + RBAC.
+Ingestion pipeline (core)
+Authenticate device — verify the device token; reject unregistered/revoked devices (DEVICE_UNREGISTERED/DEVICE_REVOKED).
+Idempotency — look up client_punch_id; if seen, return the existing result (no duplicate).
+Resolve employee — from the identify payload (code+PIN / QR / card uid) via channel_enrollments / access_cards; unresolved → quarantine (UNMAPPED_CARD / IDENTIFY_FAILED).
+De-duplicate — collapse within the configured window using dedup_key (employee + direction + rounded time).
+Time check — compare device_time to server_time; large skew → flag.
+Persist & forward — write the capture_log; forward a clean punch to Attendance (Module 3) as an attendance event; emit events.
+The pipeline is idempotent and ordered-independent: re-sent batches and out-of-order syncs converge to the same state.
+Connector / gateway
+On-prem readers/kiosks reach the cloud only through the connector, which batches, retries and authenticates — the single secure path inward.
+Background jobs (Celery). Health monitor (mark devices offline on missed heartbeats, raise alerts), retry/ack reconciliation for syncs, quarantine notifications, token-rotation reminders.
+Idempotency & integrity. Unique client_punch_id; de-dup window; quarantined (not dropped) unresolved captures; immutable capture_logs; device-token scoping limits blast radius.
+Events emitted. device.registered, device.offline, device.synced, capture.ingested, capture.duplicate, capture.quarantined (consumers in Section 15).
+#H2 15. Inter-Module Integration
+This module is the capture layer. Devices and channels feed it; it resolves each capture against Core HR and hands clean punches to Attendance, while IT monitors device health.
+Data & events exchanged
+| Direction
+| Module
+| Exchanged
+| Input
+| Capture channels / devices
+| raw punches (kiosk, mobile, web, card)
+| Input
+| Core HR
+| employee identity and channel enrolment (code/PIN, card map) to resolve a capture
+| Output
+| Attendance (Module 3)
+| a clean, de-duplicated, resolved punch (capture.ingested)
+| Output
+| IT / Monitoring
+| device health, offline and sync events
+Contract. The module guarantees each forwarded punch is authenticated, resolved to one employee, and de-duplicated; Attendance then validates it (geo-fence / work mode) and processes it. Core HR is the identity source; this module only maps channels to it. It never decides attendance validity or pay.
+#H2 16. Business Rules & Validations
+Authoritative rules the backend enforces, numbered for reference from tests (Section 21).
+Registered & authenticated devices only. A capture is accepted only from a registered device with a valid device token; unregistered/revoked devices are rejected.
+Resolve to one employee. Every capture must resolve to exactly one employee (via session, code+PIN, QR, or mapped card); unresolved captures are quarantined, never guessed.
+Idempotent ingestion. A repeated client_punch_id returns the existing capture — re-sent batches never duplicate.
+De-dup window. Repeated/duplicate submissions of the same punch within the configured window collapse to one capture.
+No loss. A buffered punch is cleared on the device only after the server acknowledges it.
+Time integrity. Captured device time is kept but checked against server time; a large skew flags the capture for review.
+Kiosk identification required. A shared-kiosk capture is accepted only after successful identification; an unidentified interaction creates no capture.
+No biometric. No fingerprint/face data is captured or stored on any channel; identification is credential/card/session only.
+Immutable capture logs. Raw capture_logs are never edited; corrections happen on the attendance event in Module 3.
+Clean hand-off. Only resolved, non-duplicate captures are forwarded to Attendance; the capture_id is carried for traceability.
+Card lifecycle. A revoked/lost card's swipes are quarantined; one active mapping per card; re-issue revokes the old mapping.
+Decommission. A decommissioned device's token is revoked; further submissions are rejected and logged; history is retained.
+Scoped device tokens. Device tokens carry only capture.submit; they cannot read or export data.
+Facility scope. Device management, enrolment and monitoring respect facility scope.
+Audit. Device registration, token issue/rotation, enrolment, card map/revoke, decommission, sync and quarantine actions are all audited.
+#H2 17. Security, Privacy & Audit
+Shared devices on a hospital network are a real attack surface, so devices are authenticated, locked down, and limited to one job: submitting identified punches.
+Device authentication
+Each device holds its own credential (device token / client certificate), issued at registration and rotatable; it is scoped to capture.submit only.
+Lost/compromised or retired devices have their token revoked immediately; revoked devices cannot submit.
+Kiosk lockdown
+Kiosks run in single-app/kiosk mode (via MDM): no browsing, no settings, no other apps; exit requires an IT admin gesture + PIN.
+A kiosk can only submit punches for identified employees — it cannot read, search or export any data.
+Access-card & credential data
+Card ids are stored as mappings to employees, not as sensitive raw dumps; no card is usable to read employee data.
+PINs are stored hashed; QR tokens are short-lived and single-use; lockout on repeated identify failures.
+No biometric. No fingerprint, face or other biometric templates are captured or stored anywhere in this module.
+Transport & integrity
+All device–server traffic is over TLS; the connector is the only inbound path for on-prem devices.
+Idempotency keys and server-time checks prevent replay and clock-tampering.
+Privacy. Capture logs hold who/when/which device (and location only for the mobile channel, per Module 3's privacy rules). No continuous tracking; retention of raw captures is time-limited and configurable (Confirm).
+Audit. Every device action (register, token issue/rotate/revoke, config change, enrolment, card map/revoke, decommission), every sync batch, and every quarantine resolution is audited with actor, timestamp and IP. The log is immutable and exportable.
+Logging. No PINs, card secrets or tokens are ever written to logs.
+#H2 18. Notifications & Events
+This module raises device/capture events for other modules and operational notifications to IT/HR via the shared notification service.
+Events (for other modules)
+| Event
+| Raised when
+| Main consumers
+| capture.ingested
+| A resolved punch is accepted
+| Attendance (Module 3)
+| capture.duplicate
+| A duplicate submission is collapsed
+| Audit / metrics
+| capture.quarantined
+| A capture can't be resolved to an employee
+| IT / HR review
+| device.registered
+| A device is registered
+| Audit, Monitoring
+| device.offline
+| A device misses heartbeats
+| Monitoring, IT alerts
+| device.synced
+| A device delivers a batch
+| Monitoring
+User notifications
+| Notification
+| Recipients
+| Channels
+| Device offline
+| IT / device admin (facility)
+| In-app, email, SMS (critical)
+| Stale sync / large buffer
+| IT
+| In-app, email
+| Kiosk offline into shift change
+| IT + ward manager
+| In-app, SMS
+| Capture quarantined (unmapped card/code)
+| IT / HR
+| In-app
+| Enrolment / card issued
+| HR (confirmation)
+| In-app
+| Device token expiring
+| IT
+| In-app, email
+Delivery. Notifications dispatch asynchronously with a dedupe key (one per device/event) and safe retries. Offline and shift-change alerts are time-sensitive and may use SMS for critical entry points. capture.ingested drives the hand-off to Attendance. Templates and channel preferences are configured in Company Administration.
+#H2 19. Reports & Exports
+Operational reports about the capture layer itself (device/channel health), separate from attendance reports (which live in Module 3). All respect role scope; exports are audited.
+| Report
+| Content
+| Key filters
+| Device uptime / health
+| Online %, offline incidents, last sync per device
+| period, facility, device type
+| Punches by channel
+| Volume of captures by kiosk / mobile / web / card
+| period, facility, channel
+| Kiosk usage / throughput
+| Punches per kiosk, peak-time throughput, queue indicators
+| date, kiosk
+| Sync success / failure
+| Batch sync outcomes, retries, pending buffers
+| period, device
+| Offline incidents
+| When/where devices were offline and for how long
+| period, facility
+| Quarantine report
+| Unresolved captures and resolution status
+| period, reason
+| Enrolment coverage
+| Staff enrolled per channel (PIN/QR/card) vs headcount
+| facility, channel
+| Device inventory
+| All devices, assignment, version, status
+| facility, type, status
+Behaviour. Interactive filters and drill-down to a device or capture; scheduled reports can be emailed to IT; exports to Excel/PDF/CSV. Device health and channel volumes feed the IT/operations dashboard. These reports help IT keep capture reliable; the attendance outcomes (present/absent, OT) are reported by Module 3.
+#H2 20. Edge Cases & Error Handling
+Expected behaviour for the tricky device/capture cases.
+| Case
+| Expected handling
+| Device offline / long outage
+| Punches buffer locally; alert IT; sync + ack on reconnect; near buffer limit → escalate
+| Clock drift on device
+| Keep device time but flag large skew vs server; device pulls a time reference
+| Duplicate / rapid punches
+| Idempotency key + de-dup window → one capture; Attendance applies first-in/last-out
+| Unregistered / revoked device
+| Reject (DEVICE_UNREGISTERED / DEVICE_REVOKED) and log the attempt
+| Lost / cloned card
+| Revoke mapping; subsequent swipes quarantined; issue a new card
+| Unmapped card / wrong code
+| Quarantine the capture; surface to IT/HR; never guess the employee
+| Shared-kiosk wrong identity
+| Name/photo confirm step catches it before punch; else regularisation in Module 3
+| Network partition during sync
+| Retry with idempotency; partial batches re-send safely; no duplicates
+| App/firmware mismatch
+| Flag device for update; continue capturing; block only if incompatible
+| Decommissioned device still sending
+| Reject (token revoked) and log
+| Kiosk app crash
+| Buffer persists across restart; kiosk mode relaunches the app automatically
+| Power loss mid-punch
+| No capture is confirmed to the user until stored locally; nothing half-recorded
+| Resolve succeeds but Attendance forward fails
+| Capture stored; forward retried via outbox; Attendance idempotent
+Principle. Never lose a punch and never create a phantom one. When capture can't be trusted (unresolved identity, revoked device, bad clock), quarantine or reject and surface it — don't silently fabricate an attendance event.
+#H2 21. Acceptance Criteria & Test Scenarios
+Given/When/Then checks per feature area, mapped to the business rules (Section 16). Idempotency, no-loss sync and correct employee resolution are the highest-priority tests.
+Channels & identification
+Given a shared kiosk, when an employee enters code + PIN and confirms, then a capture for that employee is created (Rule 2, 7).
+Given an access card, when it is swiped, then it resolves to the mapped employee; an unmapped card is quarantined (Rule 2, 11).
+Given any channel, when a punch is captured, then no biometric data is involved (Rule 8).
+Sync, idempotency & de-dup
+Given an offline kiosk, when staff punch and the network returns, then all buffered punches sync and are acknowledged with none lost (Rule 5).
+Given the same client_punch_id sent twice, when ingested, then exactly one capture exists (Rule 3).
+Given duplicate submissions within the window, when processed, then they collapse to one (Rule 4).
+Device auth & lifecycle
+Given an unregistered or revoked device, when it submits, then it is rejected and logged (Rule 1, 12).
+Given a decommissioned device, when its token is used, then submission fails (Rule 12).
+Time & hand-off
+Given a device with a large clock skew, when it submits, then the capture is flagged for review (Rule 6).
+Given a resolved, non-duplicate capture, when ingested, then exactly one attendance event is forwarded to Module 3 with the capture_id (Rule 10).
+Monitoring & permissions
+Given a device that stops heartbeating, when the threshold passes, then it is marked offline and IT is alerted (Section 9).
+Given a non-admin user, when they call a device-management endpoint, then FORBIDDEN (Rule 13, 14).
+QA coverage. Device auth and token scoping, idempotent batch sync, de-dup window, offline buffer + sync (no loss), kiosk identification (PIN/QR/card), clock-skew flagging, quarantine of unresolved captures, clean hand-off to Attendance, monitoring alerts, and permission/negative tests. Field-test real devices and poor networks before go-live; no critical/high defects open at sign-off.
+#H2 22. Assumptions & Open Questions (Confirm)
+Items IT/operations must confirm before deployment. The ingestion pipeline, APIs and apps can be built in parallel against configurable rules.
+Channels deployed — which of kiosk / mobile / web / access-card are used, and where.
+Kiosk hardware & OS — tablet model, Android/iOS, and the MDM for kiosk-mode lockdown.
+Kiosk identification — employee code + PIN, QR, card, or a mix; PIN length/policy; QR expiry.
+Access-card system — whether entry cards exist, the card technology (RFID type), and how ids are read.
+Sync protocol & cadence — push frequency, batch size, connector placement on the network.
+Offline buffer limits — max buffered punches / retention before escalation.
+De-dup window — the time window for collapsing duplicate punches.
+Time sync — device time source and the acceptable skew threshold.
+Quarantine handling — who reviews unresolved captures and the SLA.
+Device-token policy — rotation period and revocation process.
+Decommission policy — steps and retention when retiring a device.
+Capture retention — how long raw capture_logs (and any location on mobile) are kept.
+This is Module 4 of the series. Same 22-section structure as Modules 1–3. It is the capture layer feeding Module 3 (Attendance). Send the next module to continue.
+","complete":true},"frame":{"slug":"ea9d2586-b1f9-4e28-888e-8c9f3f603b5b","url":"https://claude.ai/artifact/VyKqwzcxuUa9uUkSBSaibk","artifactUrl":"https://claude.ai/artifact/VyKqwzcxuUa9uUkSBSaibk"}}
+This doc takes suggestions. Rewording what is already here ("tighten", "improve", "review", "clean up", "this is clunky") → lay the changes in the doc as suggestions: guide( items = ["topic.index", "topic.suggestions"] ) first. Small fixes met on the way (a typo) go in as suggestions with them. The same when asked to suggest, propose or mark up, when the person wants to look before it goes in, and for a question that invites changes ("Any suggestions?", "What would you change?"): suggestions in the doc on this reply, not a list in chat and not comments. An ask for only an exact fix (a typo, a stated fact), new content, a delete or a move → save the edit as usual; the same in a doc you made in this chat, for a rewrite of the whole doc, when told to edit directly, and on an unattended run. While the person is in Suggesting mode, lay it as a suggestion. The person tells you in chat to go ahead with suggestions you laid on an earlier reply ("go ahead", "do the second one") → accept the ones they mean (topic.suggestions), rather than write the change again. Any other question about the doc → answer in chat.

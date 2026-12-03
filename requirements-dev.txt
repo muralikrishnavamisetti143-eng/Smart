@@ -1,0 +1,5 @@
+# Development / code-quality tools (not needed at runtime)
+-r requirements.txt
+ruff>=0.17
+cognitive_complexity>=1.3
+pytest-cov>=7.0

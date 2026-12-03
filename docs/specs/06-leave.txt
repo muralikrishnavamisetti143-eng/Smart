@@ -1,0 +1,636 @@
+{"verdict":"allow","rev":23,"data":{"rev":23,"xml":"
+#H1 Leave Management — Module Specification (Hospital HRMS)
+As of  · Prepared by
+Module 6 of the Hospital HRMS. Complete developer-grade specification — leave types, accrual, approval workflow and holiday calendar — covering all scenarios, frontend and backend, data model, APIs and inter-module links. Leave is configurable, self-service and roster-aware: when someone is approved off, the roster and attendance know it and payroll pays the correct days.
+#H2 1. Module Overview & Purpose
+Leave Management lets staff request time off and lets the hospital govern it — fairly, by policy, and without breaking ward coverage. It holds configurable leave types and policies, accrues balances automatically, runs the apply-and-approve workflow, and maintains the holiday calendar. Crucially it is roster-aware: when someone is approved off, the roster and attendance know it, the shift can be covered, and payroll pays the correct days.
+What it owns
+Leave types & policies — configurable types (casual, sick, earned, maternity, etc.) each with its own entitlement, accrual, carry-forward and eligibility rules.
+Accrual, balances & encashment — automatic accrual, up-to-date balances, carry-forward, comp-off and leave encashment.
+Holiday calendar & weekly-offs — per-facility holidays and shift-aware weekly-offs.
+Apply & approval workflow — self-service application with configurable multi-level approval.
+Roster-aware coverage — showing shift/coverage impact at approval time.
+Where its inputs come from. Employee, department, grade and reporting manager from Core HR; the rostered shifts a leave would clash with from Shifts (Module 5). It reads these by employee_id and never re-keys them.
+What it produces. Approved paid/unpaid leave days for Attendance and Payroll (payable days, LOP); a coverage gap / freed shift for Shifts; leave encashment for Payroll; and balances, status and the team calendar for the employee app.
+Why it matters. In a 24×7 hospital, approving a nurse's leave without arranging cover is a safety risk; miscounting leave is a pay dispute. This module makes leave balances accurate, approvals policy-bound, and coverage visible before a leave is granted.
+Design rules. Balances are a safe ledger (every change reversible and auditable); leave cannot be rostered over or double-counted; approval shows roster impact; all policy (entitlements, accrual, carry-forward, caps) is configured, not hard-coded.
+Audience. Backend and frontend developers, QA, HR and nursing/operations owners.
+#H2 2. Scope & Objectives
+This module owns leave policy, balances and approvals. It reads the roster to show coverage impact and hands approved leave to attendance, payroll and the roster; it does not record attendance, build rosters or calculate pay.
+In scope
+| #
+| Feature area
+| Covers
+| A
+| Leave types & policies
+| Configurable types, entitlement, accrual, carry-forward, eligibility, notice, docs
+| B
+| Accrual, balances & encashment
+| Accrual engine, balances, carry-forward, comp-off, encashment, ledger
+| C
+| Holiday calendar & weekly-offs
+| Per-facility holidays, optional/restricted days, shift-aware weekly-offs
+| D
+| Apply & approval workflow
+| Self-service apply, multi-level approval, half-day/hourly, cancellation
+| E
+| Roster-aware leave & coverage
+| Shift/coverage impact at approval, freed shifts, team calendar
+Out of scope (owned elsewhere)
+Recording attendance and deriving LOP from punches → Attendance (Module 3) — this module provides approved leave as an input.
+Building and covering the roster → Shifts (Module 5) — this module flags the coverage impact and frees the shift.
+Pay calculation and encashment payout → Payroll (Module 2) — this module provides payable-day and encashment data.
+Objectives
+Let staff self-serve leave and see accurate balances at any time.
+Govern leave by configurable policy — entitlement, accrual, carry-forward and eligibility — without code changes.
+Keep balances a safe, auditable ledger: every accrual, deduction and reversal traceable.
+Make coverage visible before a leave is approved, so a ward is never silently left short.
+Feed accurate paid/unpaid days to attendance and payroll, and encashment at year-end/exit.
+Boundary. Leave decides who is entitled to be off and when; Shifts covers the gap; Attendance records the days; Payroll pays them. Keeping them separate lets leave policy evolve without touching rostering or pay logic.
+#H2 3. Roles & Permissions
+Employees apply for their own leave; managers/department heads approve within their team; HR configures policy and can adjust balances. Every action is backend-authorised with a data scope.
+| Action
+| Super Admin
+| HR Manager
+| Dept Head / Manager
+| Employee
+| Apply for leave
+| –
+| On behalf
+| On behalf
+| ✓ (self)
+| View own balance & requests
+| ✓
+| ✓
+| ✓
+| ✓ (self)
+| Approve / reject leave
+| ✓
+| ✓
+| ✓ (own team)
+| –
+| View team leave calendar
+| All
+| All
+| Own dept
+| Team (view)
+| Configure leave types & policies
+| ✓
+| ✓
+| –
+| –
+| Configure holiday calendar
+| ✓
+| ✓
+| –
+| –
+| Adjust / correct balance
+| ✓
+| ✓
+| –
+| –
+| Approve comp-off / encashment
+| ✓
+| ✓
+| Recommend
+| Request
+| Cancel approved leave
+| ✓
+| ✓
+| ✓ (own team)
+| ✓ (own, before start / per policy)
+| View leave reports
+| All
+| HR scope
+| Dept scope
+| Self
+| View audit log
+| ✓
+| ✓ (HR scope)
+| Own team
+| –
+Data scope. A manager sees and approves only their team's leave; employees see their own requests/balances and their team's calendar (names + off dates, not private reasons); HR sees all within assigned facilities.
+Confidentiality. Sensitive leave (medical, maternity) may hide the reason/medical detail from the manager, showing only dates and type as policy allows (Section 17, Confirm).
+Permission model. Fine-grained permissions (leave.apply.self, leave.approve, leave.policy.configure, holiday.configure, balance.adjust, leave.cancel, encashment.approve). Roles bundle them and are facility/team-scoped; approval follows the configured route (reporting manager, then HR/dept head).
+#H2 4. Key Concepts & Entities
+Precise meanings used across the API, data model and UI.
+| Term
+| Meaning
+| Leave type
+| A category of leave (casual, sick, earned/privilege, maternity, comp-off, LWP…).
+| Leave policy
+| The rules for a type: entitlement, accrual, carry-forward, eligibility, notice, documents.
+| Entitlement
+| The amount of a leave type a person is granted per period.
+| Accrual
+| How entitlement is credited over time — monthly, annually, or up-front.
+| Balance
+| The current available amount of a leave type for an employee.
+| Leave ledger
+| The append-only record of every accrual, deduction, reversal and adjustment to a balance.
+| Carry-forward
+| Unused leave moved to the next year, usually capped.
+| Comp-off
+| Compensatory off earned for extra/holiday working, redeemable as leave.
+| Encashment
+| Converting unused leave to money (year-end or exit), paid via Payroll.
+| Holiday calendar
+| The list of public/declared holidays per facility/location.
+| Optional / restricted holiday
+| A holiday an employee may choose from a pool.
+| Weekly-off
+| An employee's rostered day(s) off in the week (shift-aware).
+| Half-day / hourly leave
+| Partial-day leave, where policy allows.
+| LWP / LOP
+| Leave without pay / loss of pay — unpaid absence.
+| Approval route
+| The configured chain that approves a request (manager, then HR/dept head).
+| Leave liability
+| The monetary value of accrued unused leave (for finance).
+Balance-as-ledger principle. A balance is never edited directly; it is the sum of ledger entries. Accruals add, approved leave deducts, cancellations reverse, and corrections are explicit adjustments — so every balance can be explained and audited.
+#H2 5. Feature Area A — Leave Types & Policies
+Leave types and their policies are configuration, so the hospital can model its exact leave rules without code. A change is effective-dated and never rewrites history.
+Typical leave types (configurable)
+| Type
+| Nature
+| Typical policy highlights
+| Casual
+| Short, planned absence
+| Monthly accrual, low carry-forward, min notice
+| Sick
+| Illness
+| May allow negative/advance; doc required beyond N days
+| Earned / Privilege
+| Accrued paid leave
+| Monthly accrual, carry-forward with cap, encashable
+| Maternity
+| Statutory
+| Fixed entitlement, eligibility, documents
+| Paternity
+| Statutory/policy
+| Fixed days, eligibility
+| Bereavement
+| Compassionate
+| Fixed days per event
+| Comp-off
+| Earned for extra/holiday duty
+| Earned then redeemed, expiry window
+| Leave without pay (LWP)
+| Unpaid
+| No balance; becomes LOP in payroll
+| Quarantine / medical isolation
+| Hospital-specific
+| Policy-driven; documents
+| Academic / conference
+| For doctors
+| Eligibility, approval, documents
+Per-type policy settings
+Entitlement — amount per period; by grade/employment type where it differs.
+Accrual — monthly, annual or up-front; pro-rata for mid-period joiners; accrual start (from DOJ/confirmation).
+Carry-forward — allowed or not, with a cap; lapse of the rest at year-end.
+Eligibility — who can take it (grade, employment type, tenure/probation gate).
+Application rules — minimum notice, maximum at once, half-day/hourly allowed, blackout dates.
+Negative balance — whether advance/negative is allowed (e.g. sick) and the limit.
+Documents — whether proof is required (e.g. medical certificate beyond N days).
+Encashable — whether unused leave can be encashed, and the rate basis (to Payroll).
+Approval route — single or multi-level approver chain.
+Effective dating & scope
+Policies are effective-dated; editing creates a new version and does not change past balances or approved leave.
+Types/policies can vary by facility and are assigned to employees via their grade/employment type.
+Validation
+Entitlement/accrual values must be consistent (e.g. monthly × 12 reconciles to annual where both set).
+A carry-forward cap cannot exceed entitlement rules; eligibility references valid grades/types in Core HR.
+An encashable type must map to a payroll component.
+#H2 6. Feature Area B — Accrual, Balances & Encashment
+Balances are the money of this module — they must always be correct and explainable. Every balance is the running sum of an append-only ledger, so it can be reconstructed and audited.
+Accrual
+A scheduled accrual engine credits leave per policy: monthly (e.g. 1.5 earned days/month), annual (up-front), or on confirmation.
+Pro-rata for mid-period joiners/leavers (credit only for the eligible portion).
+Accrual start respects the policy (from DOJ or confirmation) and probation gates.
+Each accrual writes a ledger entry; runs are idempotent (re-running a month doesn't double-credit).
+Balances & ledger
+Each (employee, leave type) has a balance derived from its ledger entries: accrual (+), approved leave (−), cancellation reversal (+), adjustment (±), carry-forward and lapse.
+Balances are shown in real time to the employee and approver; an approval deducts (or reserves then deducts) the balance.
+Opening balances are imported during migration as explicit ledger entries.
+Carry-forward & lapse
+At year-end, unused leave carries forward up to the policy cap; the rest lapses (a ledger entry), all auditable.
+Comp-off and certain types may expire within a window.
+Comp-off
+Earned for approved extra/holiday duty (links to Attendance/Shifts), credited to a comp-off balance, and redeemed as leave within its expiry window.
+Encashment
+Encashable leave can be encashed at year-end or exit; the days and the configured rate basis are passed to Payroll, which pays it. This module computes the days; Payroll computes the money.
+Rules
+Balances change only through ledger entries; no direct edits.
+Accrual is idempotent and pro-rated; carry-forward respects the cap; reversals restore the exact deducted amount.
+A balance read is always reconcilable to its ledger.
+#H2 7. Feature Area C — Holiday Calendar & Weekly-offs
+Holidays and weekly-offs decide which days are already non-working, so leave is not wrongly consumed on them and payroll counts payable days correctly.
+Holiday calendar
+A holiday calendar is defined per facility/location (holidays vary by region).
+Public/declared holidays are fixed non-working days.
+Optional / restricted holidays — a pool from which an employee may choose a limited number; choosing one is a lightweight request.
+Calendars are maintained per year by HR/admin and effective-dated.
+Weekly-offs
+An employee's weekly-off is their rostered day(s) off — in a 24×7 hospital it can fall on any day, driven by the roster (Module 5), not a fixed Sunday.
+Weekly-off patterns are shift-aware; the roster is the source of an employee's actual off-days.
+Interaction with leave
+A leave span that includes a holiday or weekly-off does not consume leave balance for those days (per policy) — only working days are deducted.
+Sandwich-policy handling (leave either side of a holiday) is configurable (Confirm).
+Holidays and weekly-offs are excluded from LOP.
+Interaction with payroll
+Holidays and weekly-offs are payable non-working days; combined with present days, paid leave and minus LOP they form payable days (consumed by Payroll via Attendance).
+Rules
+Holidays are per facility/location; an employee uses their facility's calendar.
+Leave deduction counts only working days (excluding holidays/weekly-offs) unless policy says otherwise.
+Optional-holiday selection is capped per the policy pool.
+#H2 8. Feature Area D — Apply & Approval Workflow
+Applying is self-service; approval is a configured, roster-aware workflow. The system validates the request automatically, then routes it to the approver(s) with the balance and coverage impact in view.
+Applying
+The employee picks a type, dates (or half-day/hourly where allowed), a reason and any required document; the app shows days charged (excluding holidays/weekly-offs) and balance after.
+Automatic checks run: eligibility, sufficient balance, no overlap, minimum notice.
+Approving
+The request routes to the configured approver chain (e.g. reporting manager, then HR for long leave).
+The approver sees the balance, the dates, and the roster/coverage impact (Section 9) before deciding.
+On final approval the balance is deducted (a ledger entry) and the rostered shifts are freed; on rejection the request stops with a reason. Self-approval is not allowed.
+Cancellation
+An employee/manager can cancel (before start, or per policy); the balance is reversed exactly and the freed shift is restored, all audited.
+Half-day / hourly
+Where the type allows, partial-day leave is charged as the configured fraction and reflected in attendance.
+Rule. A leave is never approved that fails validation (eligibility, balance, overlap, notice); coverage impact is always shown so approval is an informed decision.
+#H2 9. Feature Area E — Roster-aware Leave & Coverage
+This is the hospital-specific heart of leave: approving time off is also a coverage decision. The module shows the roster impact so a manager never silently leaves a ward short.
+Coverage awareness at approval
+A leave request shows the applicant's rostered shifts for the requested dates (from Shifts, Module 5).
+If approving would drop a shift below its minimum coverage, the approver sees a clear coverage warning before deciding.
+The approver can approve and arrange cover, approve with an open shift raised, or reject — an informed choice, not a blind one.
+Freeing the shift
+On approval, the applicant's rostered shifts in the leave span are released — they become gaps/open shifts in the roster for cover (Module 5 handles the open-shift/swap flow).
+If the leave is later cancelled, the released shifts and the balance are both restored.
+Team leave calendar
+Managers and staff see a team leave calendar — who is off when — to plan around peaks and avoid too many off at once.
+Configurable limits (e.g. max N staff of a role off on the same day) can warn or block over-concurrent leave.
+Late leave vs a published roster
+When leave is approved after the roster is published, the shift becomes a gap and the manager is alerted to cover it (mirrors Shifts scenario S9).
+Rules
+Coverage impact is shown using the roster's required headcount; where no roster exists, impact is informational.
+Approved leave always frees the rostered shift; cancellation restores it.
+Over-concurrency limits are configurable per department/role (Confirm).
+#H2 10. End-to-End Scenarios & User Stories
+The full set of leave scenarios, each with actor, steps, outcome and edge cases.
+S1 — Apply casual leave. Actor: Employee. Checks balance, applies for 2 days with a reason; it routes to the manager. Outcome: on approval the balance deducts (working days only) and attendance/payroll see paid leave. Edge: insufficient balance → blocked (or allowed negative if policy).
+S2 — Sick leave with coverage impact. Actor: Nurse → Ward head. Applies for sick leave on rostered shifts. Outcome: the approver sees the coverage warning, approves and raises an open shift; balance deducts; shift freed. Edge: doc required beyond N days → prompted to attach.
+S3 — Half-day leave. Actor: Employee. Applies for a half-day. Outcome: 0.5 day deducted; attendance reflects half-day. Edge: half-day not allowed for the type → blocked.
+S4 — Maternity leave. Actor: Employee + HR. Applies with documents; eligibility checked; fixed entitlement granted. Outcome: approved span, confidential reason, payroll handles statutory treatment. Edge: not eligible (tenure) → blocked with reason.
+S5 — Comp-off earn & redeem. Actor: Employee. Earns comp-off for holiday duty (from Attendance/Shifts); later redeems it as leave. Outcome: comp-off credited then deducted on redemption. Edge: comp-off expired → cannot redeem.
+S6 — Cancel approved leave. Actor: Employee/Manager. Cancels leave before it starts. Outcome: balance reversed exactly; released shifts restored; audited. Edge: cancellation after payroll lock → handled as a correction next cycle.
+S7 — Carry-forward at year-end. Actor: System. Year-end runs. Outcome: unused leave carries forward up to the cap; the excess lapses; both are ledger entries. Edge: cap already met → all excess lapses.
+S8 — Encashment at exit. Actor: HR/System. On separation, unused encashable leave is encashed. Outcome: days and rate basis passed to Payroll for F&F. Edge: non-encashable types are excluded.
+S9 — Holiday within a leave span. Actor: Employee. Applies Mon–Fri with a public holiday on Wed. Outcome: only 4 working days deducted; the holiday is free. Edge: weekly-off inside the span is also excluded.
+S10 — Negative/insufficient balance. Actor: Employee (attempted). Applies for more than the balance. Outcome: blocked — unless the type permits negative/advance within its limit. Edge: LWP always allowed (no balance), becomes LOP.
+S11 — Multi-level approval. Actor: Employee → Manager → HR. A long leave needs two approvals. Outcome: it advances through the route; any rejection stops it with a reason. Edge: approver on leave → delegate/escalation (Confirm).
+S12 — Late leave vs published roster. Actor: System. Leave approved after the roster is published for a rostered day. Outcome: the shift becomes a gap; the manager is alerted to cover; coverage re-checked. Edge: coverage drops below min → flagged.
+#H2 11. Data Model (MongoDB)
+This module owns the leave collections. The balance is derived from an append-only leave_ledger, so it is always reconcilable.
+| Collection
+| Purpose
+| Key fields
+| leave_types
+| Type master
+| code, name, paid, encashable, half_day_allowed, facility_scope
+| leave_policies
+| Per-type rules
+| type_code, entitlement, accrual (method, rate), carry_forward_cap, eligibility, min_notice, docs_required, effective_from
+| leave_balances
+| Current balances (cache of ledger)
+| employee_id, type_code, balance, as_of
+| leave_ledger
+| Append-only balance movements
+| employee_id, type_code, delta, reason (accrual/leave/cancel/adjust/carryforward/lapse/encash), ref, timestamp, actor
+| leave_requests
+| Applications
+| employee_id, type_code, start_date, end_date, days, half_day, reason, attachment_id, status, approvals[], roster_impact
+| holiday_calendars
+| Holidays
+| facility_id, year, holidays[] (date, name, type: public/optional)
+| comp_offs
+| Comp-off entries
+| employee_id, earned_ref, days, expiry, status
+| accrual_runs
+| Accrual job log
+| period, policy_scope, status, entries_count
+leave_request document (shape)
+Relationships. employee_id references Core HR; roster_impact.shifts_released reference Shifts assignments; approved requests produce leave_ledger deductions and are read by Attendance/Payroll.
+Indexing
+leave_requests: (employee_id + start_date); index on status; a guard to prevent overlapping approved leave for the same employee.
+leave_ledger: (employee_id + type_code + timestamp) — the source of truth for balances.
+leave_balances: unique (employee_id + type_code); holiday_calendars: (facility_id + year).
+Integrity. Approving/cancelling leave writes the request + ledger entry + roster-impact in a transaction; leave_balances is a cache rebuildable from leave_ledger; accrual runs are idempotent per period; overlapping approved leave is prevented at write time.
+#H2 12. API Specification
+REST under /api/v1, JWT-authenticated, authorised by role + team scope. Apply/approve/cancel are transactional and write the ledger. Accrual runs as a background job.
+| Method & path
+| Purpose
+| GET/POST/PATCH /leave/types · /leave/policies
+| Manage types & policies
+| GET /leave/balances/me · GET /leave/balances/{employeeId}
+| Balances (self / permitted)
+| POST /leave/requests
+| Apply for leave (returns balance + roster impact)
+| GET /leave/requests/mine · GET /leave/requests/queue
+| My requests / approval queue
+| POST /leave/requests/{id}/approve · /reject
+| Decide (advances the route)
+| POST /leave/requests/{id}/cancel
+| Cancel (reverses balance, restores shifts)
+| GET /leave/calendar/team
+| Team leave calendar
+| GET/POST /holidays
+| Holiday calendar per facility/year
+| POST /comp-offs · POST /comp-offs/{id}/redeem
+| Comp-off earn / redeem
+| POST /leave/encashment
+| Compute encashment (to Payroll)
+| POST /leave/balance-adjust
+| HR balance correction (ledger entry)
+| GET /leave/reports/{key}
+| Balance, availed, liability, etc.
+Sample — apply for leave
+Sample — approve
+Conventions. Errors (INSUFFICIENT_BALANCE, OVERLAPPING_LEAVE, NOT_ELIGIBLE, MIN_NOTICE, PERIOD_LOCKED, FORBIDDEN). Days are computed excluding holidays/weekly-offs; apply is idempotent per client request id; OpenAPI auto-generated by FastAPI.
+#H2 13. Frontend Specification
+Employees use the mobile app (balances, apply, track); managers and HR use the web (approval inbox, policy/holiday admin, team calendar). Both share one API.
+Mobile app (React Native)
+| Screen
+| Purpose
+| Balances
+| All leave-type balances with accrual/used breakdown
+| Apply
+| Pick type, dates, half-day, reason, attachment; see days charged + balance after
+| My requests
+| Status of applications; cancel where allowed
+| Team calendar
+| Who's off when (within scope)
+| Approvals (managers)
+| Approve/reject with coverage warning on the go
+Web app (React)
+| Screen
+| Purpose
+| Approval inbox
+| Pending requests with balance, dates, and roster/coverage impact; approve/reject
+| Team leave calendar
+| Department view; concurrency warnings
+| Policy & types admin
+| Configure types, policies, accrual, carry-forward (HR/admin)
+| Holiday calendar admin
+| Maintain holidays per facility/year
+| Balance management
+| View ledger; adjust/correct balance (audited)
+| Reports
+| Balance, availed, liability, encashment
+Behaviour
+Apply shows days charged (excluding holidays/weekly-offs) and balance after before submitting; blocks on insufficient balance (unless policy allows negative).
+The approval screen surfaces the coverage warning and rostered shifts so the decision is informed.
+Cancellation clearly states that the balance will be restored and the shift freed.
+The ledger view explains every balance movement.
+UI states. Loading skeletons, empty, error (retry); pending/approved/rejected/cancelled statuses; coverage-warning banner; attachment upload states.
+Role-based rendering. Employees apply and view self + team calendar; managers approve within their team; HR/admin configure and adjust. The API enforces all of it.
+Accessibility & performance. Mobile-first apply/approve with large targets; calendar is keyboard-navigable; sensitive reasons hidden from managers where policy requires; WCAG 2.1 AA; org timezone and locale dates.
+#H2 14. Backend Specification (FastAPI)
+FastAPI + Pydantic over MongoDB (Motor). The core is a ledger-based balance engine, an accrual scheduler, and a validation layer that keeps balances correct and leave non-overlapping.
+Layers
+Routers — /leave/*, /holidays, /comp-offs; thin, delegate.
+Services — LeaveTypeService, PolicyService, AccrualEngine, BalanceLedgerService, LeaveRequestService, ApprovalWorkflow, RosterImpactService, HolidayService, CompOffService, EncashmentService.
+Repositories — per-collection access.
+Schemas — Pydantic models; days as decimals (half-day = 0.5).
+Auth/RBAC — permission + team scope on every call.
+Events / outbox — reliable publication of leave events.
+Accrual engine (scheduled)
+A periodic job credits leave per policy (monthly/annual), pro-rated for mid-period joiners/leavers, respecting accrual-start and probation gates.
+Idempotent per period (a accrual_runs guard) so re-running never double-credits; each credit is a leave_ledger entry.
+Year-end job performs carry-forward (capped) and lapse as ledger entries.
+Balance ledger (safe money)
+BalanceLedgerService is the only writer of balances: every accrual, deduction, reversal, adjustment, carry-forward, lapse and encashment is an append-only entry; leave_balances is a cache rebuildable from the ledger.
+A reversal restores the exact amount a cancellation deducted — no drift.
+Apply / approve / cancel
+LeaveRequestService computes days charged excluding holidays/weekly-offs (via HolidayService and the roster), checks eligibility, balance, overlap and notice, and attaches the roster impact (from Shifts).
+ApprovalWorkflow advances the configured route; on final approval it deducts the balance and releases the rostered shifts transactionally; on cancel it reverses both.
+Roster-coverage check
+RosterImpactService reads the roster to show rostered shifts and whether approving drops coverage below minimum; on approval it frees those shifts (to Shifts' open-shift flow).
+Transactions & integrity. Request + ledger + roster-impact commit atomically; overlapping approved leave is prevented by a guard; accrual is idempotent; balances always reconcile to the ledger.
+Events emitted. leave.applied, leave.approved, leave.rejected, leave.cancelled, balance.accrued, compoff.earned, compoff.redeemed, leave.encashed (consumers in Section 15).
+#H2 15. Inter-Module Integration
+Leave is a small module with wide reach: it reads identity from Core HR and pushes approved leave to attendance, the roster, payroll and the staff app.
+Data & events exchanged
+| Direction
+| Module
+| Exchanged
+| Input
+| Core HR
+| employee, department, grade, reporting manager; reacts to transfer/separate
+| Output
+| Attendance (Module 3)
+| approved paid/unpaid leave days, so leave days aren't counted absent
+| Output
+| Shifts (Module 5)
+| coverage gap: the rostered shift is freed for cover on approval; restored on cancel
+| Output
+| Payroll (Module 2)
+| payable/unpaid days and leave encashment (year-end / F&F)
+| Output
+| ESS / Mobile App
+| balances, request status, team calendar
+Contract. Leave is the authority on entitlement and balances; it hands approved leave to Attendance and Payroll and frees the shift for Shifts. It reads Core HR as the identity source and the roster from Shifts to show coverage impact — but never records attendance or sets pay.
+#H2 16. Business Rules & Validations
+Authoritative rules the backend enforces, numbered for reference from tests (Section 21).
+Balance via ledger only. Balances change only through append-only ledger entries; leave_balances is a reconcilable cache.
+No overlapping leave. An employee cannot hold two overlapping approved leave requests; prevented at write time.
+Days charged exclude non-working days. Holidays and weekly-offs within a span are not deducted (per policy) and are not LOP.
+Balance sufficiency. A request exceeding the balance is blocked, unless the type's policy permits negative/advance within its limit; LWP needs no balance and becomes LOP.
+Eligibility & notice. Eligibility (grade/type/tenure/probation) and minimum notice are enforced per policy.
+Accrual correctness. Accrual is per policy, pro-rated for mid-period join/exit, and idempotent per period (no double-credit).
+Carry-forward cap. At year-end, carry-forward is capped per policy; the excess lapses as a ledger entry.
+Cancellation reversal. Cancelling approved leave restores the exact deducted balance and the released shifts.
+Roster coverage shown. Approval surfaces rostered shifts and a coverage warning if approving drops a shift below minimum; approving frees those shifts.
+Approval route. A request advances through its configured approver chain; any rejection stops it with a reason; self-approval is not allowed.
+Half-day/hourly. Allowed only where the type permits; charged as the configured fraction.
+Locked-period correction. Cancellation/adjustment after payroll lock is handled as a correction in the next cycle, never a silent edit.
+Encashment. Only encashable types encash; this module computes days and rate basis; Payroll pays.
+Confidentiality. Sensitive leave reasons (medical/maternity) are shown only per policy; managers may see dates/type without the reason.
+Audit. Every application, approval/rejection, cancellation, accrual, carry-forward/lapse, adjustment and encashment is audited with actor and before/after.
+#H2 17. Security, Privacy & Audit
+Leave data includes health-related information (sick, maternity, medical certificates), so confidentiality and access scope are designed in.
+Confidentiality of sensitive leave
+Reasons and medical documents for sensitive leave (sick, maternity, medical) are restricted; a manager may see the dates and leave type needed to approve and plan cover, but not the medical detail, where policy requires.
+Medical certificates are stored in the private document vault (Core HR / Module 1) and shown only to permitted roles.
+Access control & scope
+Backend-enforced RBAC with team scope: managers approve and see only their team; employees see their own balances/requests and the team calendar (off dates, not private reasons); HR sees all within assigned facilities.
+Balance adjustments are restricted to HR/admin and always audited.
+Integrity
+Balances move only through the append-only ledger; no direct edits; every movement is attributable.
+Approvals and cancellations are transactional with the ledger and roster impact.
+Audit trail
+Every application, approval/rejection, cancellation, accrual, carry-forward/lapse, balance adjustment and encashment is audited with actor, timestamp, before/after and reason.
+The ledger itself is a business audit of the balance; the system audit log covers configuration and access.
+Privacy & retention. Aligns with data-protection law (health data is sensitive): minimisation, access limits, and retention of leave records and medical docs per policy. Logging: no medical reasons or document contents in application logs.
+#H2 18. Notifications & Events
+This module raises leave events for other modules and notifications to staff and managers via the shared notification service.
+Events (for other modules)
+| Event
+| Raised when
+| Main consumers
+| leave.approved
+| A leave is approved
+| Attendance (paid days), Shifts (free shift), Payroll
+| leave.cancelled
+| Approved leave is cancelled
+| Attendance, Shifts (restore), Payroll
+| leave.applied
+| A request is submitted
+| Approver, Audit
+| balance.accrued
+| Accrual credits a balance
+| Employee, Reports
+| compoff.earned / compoff.redeemed
+| Comp-off credited / used
+| Employee, Payroll
+| leave.encashed
+| Encashment computed
+| Payroll (F&F / year-end)
+User notifications
+| Notification
+| Recipients
+| Channels
+| Leave request to approve
+| Approver (manager, then HR)
+| Push, in-app, email
+| Leave decision (approved/rejected)
+| Requesting employee
+| Push, in-app
+| Coverage warning on approval
+| Approver
+| In-app
+| Balance accrued
+| Employee
+| In-app
+| Low balance
+| Employee
+| In-app
+| Leave starts tomorrow
+| Employee + manager
+| Push
+| Carry-forward / lapse at year-end
+| Employee
+| In-app, email
+| Encashment processed
+| Employee
+| In-app
+Delivery. Notifications dispatch asynchronously with a dedupe key (one per recipient/event) and safe retries. Approval requests and decisions are prompt so staff aren't left waiting. leave.approved / leave.cancelled drive the updates to Attendance, Shifts and Payroll. Templates and channel preferences are configured in Company Administration.
+#H2 19. Reports & Exports
+All reports respect role/team scope; exports are audited; sensitive reasons are masked where policy requires. Figures reconcile to the leave ledger.
+| Report
+| Content
+| Key filters
+| Leave balance
+| Per-employee balance by type (accrued, used, available)
+| facility, department, type
+| Leave availed
+| Leave taken over a period by type
+| period, department, type
+| Pending approvals
+| Requests awaiting decision, with age
+| department, approver
+| Leave liability
+| Monetary value of accrued unused leave (for finance)
+| facility, type, as-of
+| Encashment
+| Encashed days and value
+| period, type
+| Absence / LOP
+| Unpaid leave / LOP per employee
+| period, facility
+| Comp-off
+| Earned, redeemed, expiring
+| period, department
+| Holiday calendar
+| Holidays per facility/year (printable)
+| facility, year
+| Team leave calendar
+| Who is off when (within scope)
+| department, month
+| Carry-forward / lapse
+| Year-end movements per employee
+| year, type
+Behaviour. Interactive filters and drill-down to the ledger; the holiday calendar and team calendar export for notice boards; data exports to Excel/PDF/CSV. Leave balance, liability and LOP feed HR/finance dashboards (owned by the Reports module, sourced here). Leave liability gives finance the accrued-leave cost at any date.
+#H2 20. Edge Cases & Error Handling
+Expected behaviour for the tricky leave cases.
+| Case
+| Expected handling
+| Overlapping leave
+| Rejected (OVERLAPPING_LEAVE) at write time
+| Insufficient balance
+| Blocked (INSUFFICIENT_BALANCE); negative only if policy permits; LWP always allowed (becomes LOP)
+| Holiday / weekly-off in span
+| Excluded from days charged and from LOP (per policy)
+| Back-dated leave
+| Allowed per policy with approval; if the period is locked, handled as a correction next cycle
+| Cancellation after payroll lock
+| Balance/shift restored; pay impact handled as an arrears/correction in the next cycle
+| Half-day on a rostered shift
+| Charged as 0.5; attendance reflects half-day; blocked if type disallows half-day
+| Leave vs roster conflict (late approval)
+| Shift becomes a gap; manager alerted; coverage re-checked and flagged if below min
+| Accrual on mid-cycle join/exit
+| Pro-rated credit for the eligible portion only
+| Double accrual run
+| Idempotent per period (accrual_runs guard); no double-credit
+| Negative-balance type at exit
+| Recovered or settled per policy in F&F
+| Concurrent apply/approve
+| Optimistic concurrency + overlap guard; one consistent outcome
+| Comp-off expired
+| Cannot be redeemed; shown as lapsed
+| Timezone / date boundary
+| Dates handled in the organisation timezone; day counting is boundary-safe
+| Approver unavailable
+| Delegation/escalation per the configured route (Confirm)
+| Downstream event delivery fails
+| Outbox + retry; consumers idempotent
+Principle. Balances must always be correct and explainable, and a ward must never be silently left short. When something can't proceed cleanly (insufficient balance, overlap, coverage risk), block or warn with a clear reason — and make every balance movement reversible through the ledger.
+#H2 21. Acceptance Criteria & Test Scenarios
+Given/When/Then checks per feature area, mapped to the business rules (Section 16). Accrual accuracy, balance integrity and cancellation reversal are the highest-priority tests.
+Accrual & balances
+Given a monthly-accrual policy, when the accrual job runs, then the correct amount is credited, pro-rated for a mid-month joiner, with a ledger entry (Rule 6).
+Given the same period run twice, when accrual runs again, then no double-credit (Rule 6).
+Given a balance, when it is read, then it equals the sum of its ledger entries (Rule 1).
+Apply & days charged
+Given a Mon–Fri leave with a holiday on Wed, when applied, then 4 working days are charged, not 5 (Rule 3).
+Given a request beyond the balance, when applied, then blocked unless the type allows negative (Rule 4).
+Given overlapping dates, when applied, then OVERLAPPING_LEAVE (Rule 2).
+Approval, roster & cancellation
+Given approving would drop a shift below minimum, when the approver opens it, then a coverage warning is shown; on approval the shift is freed (Rule 9).
+Given approved leave, when cancelled, then the exact balance is restored and the shift reinstated (Rule 8).
+Given a multi-level route, when the first approver rejects, then the request stops with a reason (Rule 10).
+Carry-forward & encashment
+Given year-end, when carry-forward runs, then up to the cap carries and the excess lapses, both as ledger entries (Rule 7).
+Given an encashable type at exit, when encashed, then days + rate basis go to Payroll; non-encashable types are excluded (Rule 13).
+Permissions & confidentiality
+Given a manager, when they view a team member's sick leave, then they see dates/type but not the medical reason where policy requires (Rule 14).
+Given an employee, when they call an HR-only endpoint (balance adjust), then FORBIDDEN.
+QA coverage. Accrual accuracy and idempotency, balance-to-ledger reconciliation, overlap prevention, holiday/weekly-off exclusion, cancellation reversal, carry-forward cap, coverage warning, encashment, confidentiality and permission/negative tests. No critical/high defects open at sign-off.
+#H2 22. Assumptions & Open Questions (Confirm)
+Items HR must confirm before policy-dependent logic is implemented. The ledger engine, accrual scheduler, APIs and UI can be built in parallel against configurable rules.
+Leave types & entitlements — the exact types and per-grade/employment-type entitlements.
+Accrual method — monthly/annual/up-front, accrual start (DOJ/confirmation), probation gating, and pro-rata rule.
+Carry-forward caps — per type, and the lapse rule for the excess.
+Encashment — which types encash, when (year-end/exit), and the rate basis for Payroll.
+Half-day / hourly — which types allow it and the fraction/units.
+Negative/advance balance — which types allow it and the limit (e.g. sick).
+Holiday calendars — per-facility lists, optional/restricted-holiday pools and limits.
+Weekly-offs & sandwich policy — how weekly-offs are determined and whether a holiday between leave is counted.
+Approval routes — single vs multi-level per type, and delegation/escalation when an approver is away.
+Comp-off policy — earning rule, expiry window and approval.
+Concurrency limits — max staff of a role off on the same day per department.
+Documents required — which types need proof (e.g. medical beyond N days) and confidentiality rules.
+This is Module 6 of the series. Same 22-section structure as Modules 1–5. It feeds Attendance (paid/unpaid days), Shifts (coverage gaps) and Payroll (payable days, encashment). Send the next module to continue.
+","complete":true},"frame":{"slug":"220adb2b-e314-49fa-8605-1de0d73ff299","url":"https://claude.ai/artifact/5CpFcT1roogkGAf8sbdDKN","artifactUrl":"https://claude.ai/artifact/5CpFcT1roogkGAf8sbdDKN"}}
+This doc takes suggestions. Rewording what is already here ("tighten", "improve", "review", "clean up", "this is clunky") → lay the changes in the doc as suggestions: guide( items = ["topic.index", "topic.suggestions"] ) first. Small fixes met on the way (a typo) go in as suggestions with them. The same when asked to suggest, propose or mark up, when the person wants to look before it goes in, and for a question that invites changes ("Any suggestions?", "What would you change?"): suggestions in the doc on this reply, not a list in chat and not comments. An ask for only an exact fix (a typo, a stated fact), new content, a delete or a move → save the edit as usual; the same in a doc you made in this chat, for a rewrite of the whole doc, when told to edit directly, and on an unattended run. While the person is in Suggesting mode, lay it as a suggestion. The person tells you in chat to go ahead with suggestions you laid on an earlier reply ("go ahead", "do the second one") → accept the ones they mean (topic.suggestions), rather than write the change again. Any other question about the doc → answer in chat.

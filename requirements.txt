@@ -1,0 +1,19 @@
+# pydantic / pydantic_core / reportlab are pinned: on this Windows machine Smart App Control
+# blocks freshly-released native wheels; these exact versions are known to load.
+fastapi>=0.115.6
+uvicorn[standard]>=0.32.1
+pymongo>=4.10.1
+pydantic==2.14.3
+pydantic_core==2.50.4
+pydantic-settings>=2.6.1
+email-validator>=2.2.0
+PyJWT>=2.10.1
+bcrypt>=4.2.1
+cryptography>=44.0.0
+python-multipart>=0.0.19
+APScheduler>=3.11.0,<4
+openpyxl>=3.1.5
+reportlab==5.1.0
+httpx>=0.28.1
+pytest>=8.3.4
+pytest-asyncio>=0.24.0

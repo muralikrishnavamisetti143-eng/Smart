@@ -1,0 +1,616 @@
+{"verdict":"allow","rev":23,"data":{"rev":23,"xml":"
+#H1 Attendance & Geo-fencing — Module Specification (Hospital HRMS)
+As of  · Prepared by
+Module 3 of the Hospital HRMS. Complete developer-grade specification — GPS/mobile/web/kiosk punch validated against per-employee work modes (office, work-from-home, hybrid, field, anywhere) and facility geo-fences. Covers all scenarios, frontend and backend, data model, APIs and inter-module links. Attendance feeds payroll and reflects the roster; no biometric hardware is used.
+#H2 1. Module Overview & Purpose
+Attendance records when each employee works and where, and turns that into the payable-day, overtime and loss-of-pay data payroll needs. A punch is captured from the mobile app (GPS), the web, or a shared kiosk, and is validated against the employee's work mode and the facility geo-fence before it is accepted — so attendance is both accurate and location-appropriate, without any biometric hardware.
+What it owns
+Work modes & geo-fences — per-employee work mode (office, work-from-home, hybrid, field, anywhere) and the geo boundaries each mode is checked against.
+Punch capture & validation — accept, flag or reject a check-in/out based on source, location and work-mode rule.
+Attendance processing — deriving daily status (present, late, half-day, absent, on-leave) against the rostered shift, plus overtime.
+Regularisation — correcting missed or wrong punches through an auditable approval flow.
+Real-time monitoring — who is present/absent now, and coverage against required headcount.
+Work modes (the heart of this module). Not everyone works inside a hospital building. The module supports five modes so the same system serves clinical staff on-site, administrative staff from home, hybrid staff, field staff (home visits, camps), and senior/remote staff who may punch from anywhere. Each mode has its own location rule (Section 5).
+Where its inputs come from. Employee, department and facility from Core HR; the rostered shift from Shifts; approved leave from Leave. Attendance reads these by employee_id and never re-keys them.
+What it produces. Payable days, overtime and LOP for Payroll; live boards and reports for managers and leadership.
+Design rules. One validated punch is the single source of attendance truth; location is captured only at punch time (no continuous tracking); mock-location and out-of-fence attempts are rejected or flagged, never silently accepted; all policy (radii, grace, overtime, retention) is configured, not hard-coded.
+Audience. Backend and frontend developers, QA, HR/operations owner.
+#H2 2. Scope & Objectives
+Attendance owns the capture, validation and processing of presence data. It consumes the roster, leave and employee/org data; it produces payable-day data for payroll.
+In scope
+| #
+| Feature area
+| Covers
+| A
+| Work modes & geo-fence config
+| Five work modes, per-mode location rules, geo-fence/home/zone setup
+| B
+| Punch capture & validation
+| Mobile GPS, web, kiosk punch; location & mock-location checks; offline queue
+| C
+| Attendance processing
+| Daily status vs shift, late/early/half-day, overtime, cut-off & lock
+| D
+| Regularisation & corrections
+| Missed/wrong-punch requests, approval, HR bulk correction, audit
+| E
+| Real-time monitoring
+| Live present/absent board, coverage, punch-location map, exceptions
+Out of scope (owned elsewhere, consumed here)
+Employee, department, facility, reporting manager → Core HR (Module 1).
+Shift definitions and the roster → Shifts module.
+Leave types, balances and approvals → Leave module (attendance reads approved leave).
+Pay calculation → Payroll (consumes payable days, overtime, LOP).
+Biometric devices — not used; capture is geo-fenced mobile, web and shared kiosk.
+Objectives
+Capture accurate attendance for every work mode — on-site, home, hybrid, field and remote — with the right location rule for each.
+Prevent proxy and remote punching through geo-fence and mock-location checks, without continuous tracking.
+Derive correct payable days, late/early, half-day and overtime against each employee's rostered shift.
+Give managers a real-time view of presence and coverage.
+Produce dispute-free, auditable attendance that payroll can rely on.
+Non-goals. The module does not track employees between punches, does not store continuous location, and does not decide pay — it provides the inputs payroll uses.
+#H2 3. Roles & Permissions
+Every action is backend-authorised with a data scope. Employees punch for themselves only; managers see and approve within their department; HR/admin configure and oversee.
+| Action
+| Super Admin
+| HR Manager
+| Dept Head / Manager
+| Employee
+| Punch in/out (self)
+| –
+| –
+| –
+| ✓ (self only)
+| View own attendance
+| ✓
+| ✓
+| ✓
+| ✓ (self)
+| View team attendance
+| All
+| All
+| Own dept
+| –
+| Live monitoring board
+| All
+| All
+| Own dept
+| –
+| Raise regularisation
+| –
+| On behalf
+| On behalf
+| ✓ (self)
+| Approve regularisation
+| ✓
+| ✓
+| ✓ (own dept)
+| –
+| HR bulk correction
+| ✓
+| ✓
+| –
+| –
+| Configure geo-fences
+| ✓
+| ✓
+| –
+| –
+| Assign work mode
+| ✓
+| ✓
+| Request
+| –
+| Configure shift/grace/OT rules
+| ✓
+| ✓
+| –
+| –
+| Lock attendance period
+| ✓
+| ✓
+| –
+| –
+| View reports
+| All
+| HR scope
+| Dept scope
+| Self
+| View audit log
+| ✓
+| ✓ (HR scope)
+| –
+| –
+Data scope. Managers see only their department's staff (and the live board for it); employees see only their own punches and attendance; HR sees all within assigned facilities. Punch-location coordinates are visible only to permitted roles and are never exposed in list APIs beyond a coarse status (inside/outside fence).
+Permission model. Fine-grained permissions (attendance.punch.self, attendance.view.team, attendance.regularize.approve, attendance.correct, geofence.manage, workmode.assign, attendance.lock, attendance.monitor). Roles bundle them and may be facility-scoped; regularisation approval follows the reporting line from Core HR.
+#H2 4. Key Concepts & Entities
+Precise meanings used across the API, data model and UI.
+| Term
+| Meaning
+| Work mode
+| How/where an employee is expected to work: office, work-from-home, hybrid, field, or anywhere — it decides the location rule applied to a punch.
+| Geo-fence
+| A virtual boundary — a centre point + radius, or a polygon — that a punch location is tested against (facility, home, or field zone).
+| Punch / attendance event
+| A single check-in or check-out, with timestamp, source, location and the validation result.
+| Source
+| Where the punch came from: mobile app (GPS), web, or shared kiosk.
+| Validation result
+| accepted, flagged (accepted but needs approval, e.g. out-of-fence), or rejected.
+| Daily attendance
+| The derived per-day summary for an employee: first-in, last-out, hours, status.
+| Status
+| present, late, early-out, half-day, absent, on-leave, holiday, weekly-off.
+| Shift match
+| Associating a punch with the employee's rostered shift (from Shifts) to judge late/early/overtime.
+| Grace
+| Allowed minutes before a late-in / early-out is counted.
+| Overtime (OT)
+| Approved hours beyond the shift, by configured rule, passed to payroll.
+| Regularisation
+| A request to correct a missed/wrong punch, approved by the manager, fully audited.
+| Payable days
+| Days paid for = present + paid leave + holidays + weekly-off − LOP.
+| LOP (loss of pay)
+| Unpaid absence derived from attendance and leave.
+| Mock location
+| A spoofed GPS position; detected and rejected.
+| Accuracy threshold
+| Minimum GPS accuracy required for a location punch to be trusted.
+Location-at-punch principle. The system records a position only at the moment of a punch (and optionally a selfie, if enabled). It does not track location continuously or between punches.
+#H2 5. Feature Area A — Work Modes & Geo-fence Configuration
+The work mode assigned to an employee decides how a punch's location is checked. This is what lets one system serve on-site clinical staff, home-based admin, hybrid, field and remote staff correctly.
+The five work modes
+| Work mode
+| Location rule at punch
+| Allowed sources
+| On failure
+| Office
+| Must be inside the assigned facility geo-fence
+| Mobile GPS, kiosk, web (on-site)
+| Reject (or flag for approval, configurable)
+| Work-from-home
+| Must be at/near the registered home location (optional radius)
+| Mobile GPS, web
+| Flag for approval
+| Hybrid
+| Office geo-fence on office days, home on home days (per schedule/roster)
+| Mobile GPS, kiosk, web
+| Reject on office day, flag on home day
+| Field
+| Must be within an assigned field zone (polygon) or geo-tagged at a valid visit point
+| Mobile GPS
+| Flag with captured location for review
+| Anywhere
+| No location restriction (location still captured for record)
+| Mobile GPS, web
+| Always accepted; location logged
+Geo-fence configuration
+Facility geo-fence — centre (lat/lng) + radius, or a polygon boundary drawn on a map; multiple fences support multi-building campuses.
+Home location — registered per employee for work-from-home/hybrid, with an optional allowed radius.
+Field zones — polygons for areas a field employee may work in (e.g. a city or catchment).
+Accuracy & anti-spoof settings — minimum GPS accuracy, mock-location rejection, optional selfie capture per mode/role.
+Effective dating — fences and work-mode assignments are effective-dated; changing them does not alter past attendance.
+Assignment
+A default work mode can be set per designation/department; an employee can be assigned an individual work mode (employee_work_mode) with an effective date.
+Hybrid uses a schedule (which days are office vs home), which can come from the roster or a simple pattern.
+Validation rules
+The punch is always checked against the work mode active for that employee on that date.
+“Reject” means no attendance event is created; “flag” means an event is created with flagged status and routed for manager approval.
+Whether office-mode out-of-fence is rejected or flagged is a configurable policy (Confirm).
+#H2 6. Feature Area B — Punch Capture & Validation
+Every check-in/out runs through the same validation: anti-spoofing first, then the work-mode location rule. The result is one of three outcomes, so a punch is never silently mis-recorded.
+Capture. A punch carries timestamp, direction (in/out), source (mobile GPS / web / kiosk), location (lat/lng + accuracy) and a client_punch_id. Mobile is the primary source; kiosk and web are available where configured.
+Offline queue. If connectivity drops, the app stores the punch (time + location + client_punch_id) and syncs on reconnect; the server validates with the captured timestamp and de-duplicates by client_punch_id, so no punch is lost or doubled.
+Outcomes. accepted counts immediately; flagged is recorded and routed to the manager for approval (e.g. out-of-fence, WFH/field exception); rejected is not recorded (spoof, low accuracy, or office out-of-fence where policy rejects).
+Optional selfie. A selfie can be required at punch for high-security roles/modes; off by default (Confirm).
+#H2 7. Feature Area C — Attendance Processing
+Raw punches become a clean daily record by matching them to the rostered shift and applying grace, overtime and leave. This is what payroll consumes.
+Daily status derivation
+First-in / last-out — the earliest check-in and latest check-out of the day form the working session; multiple punches in between are collapsed.
+Shift match — the day's punches are matched to the employee's rostered shift (from Shifts) to judge timing.
+Status is derived: present, late (in after grace), early-out (out before grace), half-day (hours below threshold), absent (no valid punch and not on leave/holiday), on-leave (approved leave from Leave), holiday, weekly-off.
+Hours worked — computed from in/out, minus unpaid breaks per policy.
+Overtime
+Hours beyond the shift end (or on a weekly-off/holiday) are candidate overtime; OT is counted only when approved per the configured rule and multiplier, then passed to payroll.
+Night-shift hours are tagged for the night allowance Payroll applies.
+Night shifts across midnight
+A shift that crosses midnight is treated as one working session anchored to the shift's business date, so in/out on different calendar days still form one day's attendance.
+Cut-off & lock
+Each period has an attendance cut-off; after the manager/HR review, the period is locked and becomes the immutable input to the payroll run.
+Changes after lock are handled via regularisation producing an adjustment in the next open period (never silent edits to a locked period).
+Payable-day output
+payable_days = present + paid_leave + holidays + weekly_off − LOP; LOP comes from unpaid absence. These, plus overtime and night hours, are the figures Payroll reads.
+Rules
+Attendance is always judged against the shift active for that employee on that date.
+Grace, break, half-day threshold and OT rules are configuration, not hard-coded.
+A day with no punch and no leave/holiday is absent (LOP), subject to regularisation.
+#H2 8. Feature Area D — Regularisation & Corrections
+People forget to punch, lose GPS, or work off-site legitimately. Regularisation lets them fix the record through an auditable approval, so genuine work is paid and the data stays trustworthy.
+When regularisation is used
+A missed check-in or check-out.
+A punch flagged flagged (out-of-fence, low accuracy, WFH/field exception) that needs a manager's confirmation.
+Wrong time due to a device/connectivity issue.
+An approved off-site exception (e.g. attended an external meeting / camp).
+Workflow
+Employee opens the day in “My Attendance” and raises a regularisation with the corrected in/out time, a reason and optional evidence.
+The request routes to the reporting manager (from Core HR), who sees the original punch data, location status and the requested change.
+Manager approves or rejects (with reason). On approval, the daily record is recomputed; the original punches are retained.
+All of it is audited (who requested, what changed, who approved).
+Flagged-punch approval. A flagged punch (e.g. office employee just outside the fence, or a field punch) appears in the manager's queue; approving it accepts the attendance, rejecting it treats the time as not worked.
+HR bulk correction. HR can correct attendance in bulk for documented situations (system outage, mass off-site event), always audited, and only on open (unlocked) periods.
+Rules
+Original punches are never deleted; corrections are overlays with full audit.
+Regularisation on a locked period is not allowed; it is applied as an adjustment in the next open period.
+Approval follows the reporting line; the employee cannot approve their own request.
+Limits (how many regularisations per month) are configurable (Confirm).
+#H2 9. Feature Area E — Real-time Monitoring
+Managers in a 24×7 hospital need to know who is on duty right now and whether each area is covered. This view turns live attendance into an operational board.
+Live presence board
+Per department/facility, a real-time list/grid of staff with status: present, absent, on-break, on-leave, not-yet-in, checked-out.
+Current headcount vs required headcount for the active shift (coverage), with a warning when below minimum (required headcount comes from the Shifts roster).
+Filter by department, designation, shift, work mode.
+Punch-location map (permissioned)
+For roles with permission, a map view of where today's punches occurred (inside/outside fence), useful for field staff and exception review.
+Shows only punch-time locations, never a movement trail.
+Exceptions dashboard
+Live list of: no-shows (rostered but not punched past grace), late arrivals, flagged punches awaiting approval, missing check-outs, out-of-fence attempts.
+Each exception links to the action (approve regularisation, contact employee, arrange cover).
+Alerts
+Configurable alerts to managers for no-shows and coverage falling below the required minimum, so cover can be arranged quickly.
+Rules
+The board respects data scope — a manager sees only their department.
+Coverage uses the required headcount from the roster; if no roster exists for a slot, coverage is not asserted.
+The map is available only to permitted roles and shows punch points, not continuous location.
+#H2 10. End-to-End Scenarios & User Stories
+The full set of attendance scenarios across all work modes, each with actor, steps, outcome and edge cases.
+S1 — Office punch inside fence. Actor: Nurse (office mode). Opens the app at the ward, punches in; GPS is inside the facility geo-fence. Outcome: accepted; shift matched; present. Edge: low GPS accuracy → prompt to retry or use kiosk.
+S2 — Out-of-fence attempt (office). Actor: Office-mode employee. Tries to punch from outside the hospital. Outcome: rejected (or flagged for approval, per policy); no silent acceptance. Edge: just outside the radius → flagged for manager approval if configured.
+S3 — Work-from-home punch. Actor: Admin staff (WFH). Punches from the registered home location. Outcome: accepted (or flagged if home not registered / outside home radius). Edge: travelling → raises a regularisation with reason.
+S4 — Hybrid per schedule. Actor: Hybrid employee. On an office day the punch is checked against the facility fence; on a home day against the home location. Outcome: correct rule applied automatically by date. Edge: schedule missing → falls back to configured default (Confirm).
+S5 — Field visit. Actor: Field staff (home-visit nurse). Punches at a patient's location within the assigned field zone; location is geo-tagged. Outcome: accepted if in zone, else flagged with captured point for review. Edge: outside zone but legitimate → manager approves.
+S6 — Anywhere mode. Actor: Consultant (anywhere). Punches from any location. Outcome: always accepted; location logged for record only. Edge: none on location; still matched to shift if rostered.
+S7 — Missed punch + regularisation. Actor: Employee → Manager. Forgot to check out; raises a regularisation with the correct time. Outcome: on approval, day recomputed; original retained; audited. Edge: beyond monthly regularisation limit → blocked (Confirm).
+S8 — Offline punch then sync. Actor: Employee in low connectivity. Punches offline; the app queues time + location. Outcome: on reconnect it syncs and validates with the captured timestamp; idempotent (no duplicate). Edge: device clock tampered → server flags time mismatch.
+S9 — Overtime. Actor: Employee + Manager. Works beyond shift end; extra hours are candidate OT. Outcome: once approved, OT passes to payroll. Edge: unapproved extra time is not paid as OT.
+S10 — Night shift across midnight. Actor: Night nurse. Checks in 20:00, out 06:00 next day. Outcome: one working session on the shift's business date; night hours tagged. Edge: missing check-out → regularisation.
+S11 — Multi-facility rotation. Actor: Rotating staff. Assigned to Facility B this week; punches validate against B's fence. Outcome: correct fence used via current assignment. Edge: transfer effective mid-day → uses the fence effective at punch time.
+S12 — Mock-location attempt. Actor: Employee spoofing GPS. Uses a fake-GPS app. Outcome: mock location detected; punch rejected and the attempt logged. Edge: repeated attempts → flagged to HR.
+S13 — Live coverage. Actor: Nursing superintendent. Opens the ICU board at shift change. Outcome: present vs required headcount, warning if below minimum; no-show alerts. Edge: no roster for the slot → coverage not asserted.
+#H2 11. Data Model (MongoDB)
+Attendance owns the collections below. Locations use GeoJSON with a 2dsphere index for geo-fence tests. Raw events are immutable; the daily record is derived.
+| Collection
+| Purpose
+| Key fields
+| geo_fences
+| Facility/home/zone boundaries
+| type (facility/home/zone), shape (point+radius or GeoJSON polygon), facility_id/employee_id, effective_from
+| work_mode_policies
+| Mode rules
+| mode, location_rule, allowed_sources[], on_failure (reject/flag), accuracy_threshold
+| employee_work_mode
+| Per-employee assignment
+| employee_id, mode, home_fence_id, zone_fence_ids[], schedule, effective_from
+| attendance_events
+| Raw punches (immutable)
+| employee_id, timestamp, direction (in/out), source, location (GeoJSON), accuracy, mock_flag, validation (accepted/flagged/rejected), fence_id
+| attendance_daily
+| Derived per-day summary
+| employee_id, work_date, shift_id, first_in, last_out, hours, status, ot_hours, night_hours, lop
+| regularizations
+| Correction requests
+| employee_id, work_date, requested_in/out, reason, evidence_ref, status, approver_id
+| attendance_periods
+| Cut-off & lock
+| period, facility_scope, status (open/locked), locked_at
+attendance_events document (shape)
+Relationships. employee_id references Core HR employees; shift_id references Shifts; attendance_daily is derived from attendance_events + roster + approved leave; fence_id references geo_fences.
+Indexing
+geo_fences: 2dsphere on the shape for point-in-polygon / near queries.
+attendance_events: (employee_id + timestamp); dedupe guard on (employee_id + direction + rounded-timestamp) for offline re-sync.
+attendance_daily: unique on (employee_id + work_date); index on (facility + work_date) for boards/reports.
+employee_work_mode: (employee_id + effective_from).
+Integrity. A punch and its validation are written atomically; the daily derivation job writes attendance_daily idempotently (recomputed from events); a locked attendance_period makes its dailies immutable (corrections flow to the next open period).
+#H2 12. API Specification
+REST under /api/v1, JWT-authenticated, authorised by role + data scope. The punch endpoint is idempotent (safe for offline re-sync) and returns the validation result.
+| Method & path
+| Purpose
+| POST /attendance/punch
+| Submit a check-in/out with location; returns validation result
+| GET /attendance/me
+| My attendance (period)
+| GET /attendance/team
+| Team attendance (manager scope)
+| GET /attendance/live
+| Live presence board (dept/facility)
+| POST /attendance/regularizations
+| Raise a regularisation
+| POST /attendance/regularizations/{id}/approve
+| Approve / reject
+| POST /attendance/correct
+| HR bulk correction (open periods)
+| POST /attendance/periods/{period}/lock
+| Lock an attendance period
+| GET/POST/PATCH /attendance/geofences
+| Manage geo-fences
+| GET/POST /attendance/work-modes · PUT /employees/{id}/work-mode
+| Manage/assign work modes
+| GET /attendance/reports/{key}
+| Registers, late/early, OT, coverage, work-mode summary
+Sample — punch (office, inside fence)
+Sample — punch out of fence (office)
+Conventions. client_punch_id makes punches idempotent across offline re-sync (duplicate returns the same event). Errors (OUTSIDE_GEOFENCE, MOCK_LOCATION, LOW_ACCURACY, NO_SHIFT, PERIOD_LOCKED, FORBIDDEN). Coordinates accepted as lat/lng; stored as GeoJSON. OpenAPI auto-generated by FastAPI.
+#H2 13. Frontend Specification
+The employee experience is the React Native mobile app (GPS punch); managers and HR use the React web app (boards, approvals, geo-fence admin). Both share one API.
+Mobile app (React Native)
+| Screen
+| Purpose
+| Punch
+| Big check-in/out button, live GPS status, map pin, work-mode banner; optional selfie if enabled
+| My Attendance
+| Calendar of daily status; open a day to see punches and raise regularisation
+| Regularisation
+| Form with corrected times, reason, evidence; track status
+| Shift & coverage (self)
+| Today's shift and punch window
+GPS handling — request location permission; show accuracy; block/guide if accuracy is poor; detect mock-location.
+Offline — queue a punch with captured time + location and a client_punch_id; sync on reconnect; never lose a punch.
+Feedback — clear result after punch: accepted ✓, flagged (needs approval) ⚠, or rejected ✗ with the reason.
+Web app (React)
+| Screen
+| Purpose
+| Live board
+| Present/absent/on-break, coverage vs required, filters
+| Team attendance
+| Per-employee daily grid; drill into punches
+| Regularisation inbox
+| Approve/reject with original vs requested
+| Geo-fence admin
+| Draw/edit facility fences and field zones on a map; set radius
+| Work-mode assignment
+| Assign mode, home location, zones, schedule
+| Punch-location map
+| Permissioned map of today's punches (inside/outside)
+| Reports
+| Registers, late/early, OT, absenteeism, work-mode summary
+Behaviour & states. Map components for fences/zones and punch points; loading skeletons, empty, error (retry), offline indicator (mobile), and masked location for non-permitted viewers. Live board uses polling/websocket updates.
+Role-based rendering. Employees see only punch + own attendance + regularisation; managers add team board and approvals; HR/admin add geo-fence and work-mode config. The API enforces all of it.
+Accessibility & performance. Mobile works on low-end devices and poor networks; large tap targets for punch; web is keyboard-navigable and WCAG 2.1 AA; localised dates/times in the organisation timezone.
+#H2 14. Backend Specification (FastAPI)
+FastAPI + Pydantic over MongoDB (Motor), with a geo-validation service at its core and a derivation job that builds the daily record from events.
+Layers
+Routers — /attendance/*; thin, validate and delegate.
+Services — PunchService, GeoValidationService, WorkModeResolver, DailyDerivationService, OvertimeEngine, RegularizationService, MonitoringService, GeofenceService.
+Repositories — per-collection access, including geospatial queries.
+Schemas — Pydantic models; location in/out as lat/lng, stored GeoJSON.
+Auth/RBAC — permission + data scope on every call.
+Events / outbox — reliable publication of attendance events.
+Geo-validation service (core)
+Resolve the employee's work mode effective for the punch date (WorkModeResolver), plus the relevant fence(s): facility, home or zone.
+Anti-spoof — reject if mock_flag is set or device signals spoofing; reject/flag if GPS accuracy is worse than the threshold.
+Location test — point-in-polygon for polygon fences, or haversine distance ≤ radius for point+radius, evaluated with MongoDB 2dsphere ($geoWithin / $near).
+Apply the mode's on-failure policy: accepted, flagged (needs approval), or rejected.
+Persist the event with its validation result and the matched fence; emit attendance.punched / attendance.exception.
+The service is deterministic given the inputs; all thresholds/radii come from config.
+Daily derivation & overtime
+A job (and on-punch incremental update) recomputes attendance_daily from the day's events + rostered shift + approved leave: first-in/last-out, status, hours, OT candidate, night hours, LOP. It is idempotent (recompute yields the same result).
+OvertimeEngine applies the configured OT rule/multiplier once approved.
+Offline sync & idempotency. POST /punch carries a client_punch_id; the server dedupes so a re-sent offline punch does not duplicate; captured client timestamp is used but checked against server time for tampering.
+Period lock. Locking a period freezes its dailies as payroll input; later changes route to the next open period.
+Events emitted. attendance.punched, attendance.exception, attendance.regularized, attendance.daily.updated, attendance.period.locked (consumers in Section 15).
+#H2 15. Inter-Module Integration
+Attendance sits between the modules that define who works when and the payroll/reporting that consume presence. It reads by employee_id and never re-keys source data.
+Data & events exchanged
+| Direction
+| Module
+| Attendance exchanges
+| Input
+| Core HR
+| employee, department, facility (for geo-fence), reporting manager; reacts to transfer/suspend/separate
+| Input
+| Shifts
+| rostered shift per employee/day; required headcount for coverage
+| Input
+| Leave
+| approved leave, so leave days are not counted absent
+| Output
+| Payroll
+| payable days, overtime, night hours, LOP (on period lock)
+| Output
+| Reports / Dashboards
+| daily status, coverage, exceptions, work-mode summary
+Contract. Attendance consumes the roster and leave as authoritative and judges punches against them; it publishes attendance.period.locked so Payroll pulls a stable, reconciled set of payable days. It never decides pay or defines shifts — it reports presence.
+#H2 16. Business Rules & Validations
+Authoritative rules the backend enforces, numbered for reference from tests (Section 21).
+Work-mode governs location. Every punch is validated against the work mode active for that employee on that date; the correct fence (facility/home/zone) is used.
+Three outcomes only. A punch is accepted, flagged (recorded, needs approval), or rejected (no event created); nothing out-of-rule is silently accepted.
+Anti-spoof. A mock-location punch is rejected and logged; a punch below the accuracy threshold is rejected or flagged per config.
+Anywhere captures but never blocks. Anywhere mode always accepts; location is stored for record only.
+One session per day. First-in/last-out define the working session; intermediate punches are collapsed; duplicate/rapid punches are de-duplicated.
+Idempotent punches. A punch with a repeated client_punch_id returns the existing event (safe offline re-sync).
+Shift-based judgement. Late/early/half-day/overtime are judged against the rostered shift and configured grace; no shift → flagged for setup, not guessed.
+Night across midnight. A midnight-crossing shift is one session on the shift's business date.
+LOP derivation. A day with no valid punch and no approved leave/holiday/weekly-off is absent (LOP).
+Overtime needs approval. Extra hours are OT only when approved per the configured rule; otherwise unpaid.
+Cut-off lock. After a period is locked, its dailies are immutable; corrections flow to the next open period.
+Regularisation is audited. Original punches are retained; corrections are overlays with full audit; self-approval is not allowed.
+No continuous tracking. Location is captured only at punch time; there is no movement trail.
+Data scope & masking. Employees see only their own punches; managers only their department; raw coordinates are visible only to permitted roles and excluded from list APIs.
+Effective dating. Work-mode and geo-fence changes are effective-dated and never alter past attendance.
+#H2 17. Security, Privacy & Audit
+This module handles employee location, which is sensitive personal data, so privacy is designed in — capture is minimal, purpose-limited and transparent.
+Location privacy (central)
+Punch-time only. Location is captured solely at the moment of a check-in/out — never continuously, never in the background, never between punches.
+Purpose limitation. Coordinates are used only to validate the punch against the work-mode rule; they are not used to monitor movement.
+Consent & transparency. The app explains why location is needed and when it is read; the employee grants OS location permission.
+Retention. Raw coordinates are retained only as long as needed for payroll/audit, then minimised (e.g. keep inside/outside-fence status, drop precise coordinates) per the configured retention period (Confirm).
+Minimised exposure. List and report APIs expose a coarse status (inside/outside, accepted/flagged), not raw coordinates; the precise map is permissioned.
+Anti-spoofing & integrity
+Mock-location detection, accuracy thresholds, device/time checks; repeated spoof attempts are flagged to HR.
+Offline punches use a client id and server-side time checks to prevent replay/tampering.
+Access control
+Backend-enforced RBAC + data scope on every punch, view, approval and config action; employees punch and see self only.
+Encryption & logging
+Location and attendance data encrypted in transit (TLS) and at rest; selfies (if enabled) stored privately.
+Logs never contain raw coordinates or secrets.
+Audit trail
+Every punch (with validation result), regularisation (request + decision + before/after), geo-fence and work-mode change, and export is audited with actor, timestamp and IP; the log is immutable and exportable.
+Compliance. Aligns with applicable data-protection law (GDPR / DPDP / DISHA-style principles): lawful basis, minimisation, purpose limitation, retention limits and data-subject rights.
+#H2 18. Notifications & Events
+Attendance raises domain events for other modules and user notifications via the shared notification service.
+Events (for other modules)
+| Event
+| Raised when
+| Main consumers
+| attendance.punched
+| A valid punch is recorded
+| Monitoring, Audit
+| attendance.exception
+| Out-of-fence / mock / no-show / missing punch
+| Monitoring, Manager alerts
+| attendance.regularized
+| A regularisation is approved
+| Payroll (recompute input), Audit
+| attendance.daily.updated
+| A daily record changes
+| Reports/Dashboards
+| attendance.period.locked
+| A period is locked
+| Payroll (consumes payable days/OT/LOP)
+User notifications
+| Notification
+| Recipients
+| Channels
+| Punch flagged (needs approval)
+| Employee + manager
+| Push, in-app
+| Missed check-out / forgot to punch
+| Employee
+| Push
+| No-show (rostered, not punched)
+| Manager
+| Push, in-app
+| Coverage below minimum
+| Manager / superintendent
+| In-app, email
+| Regularisation pending
+| Manager
+| In-app, email
+| Regularisation decided
+| Employee
+| Push, in-app
+| Attendance period locked
+| HR / payroll
+| In-app
+Delivery. Notifications dispatch asynchronously with a dedupe key (one per recipient/event) and safe retries. No-show and coverage alerts are time-sensitive and fire promptly so cover can be arranged. Templates and channel preferences are configured in Company Administration.
+#H2 19. Reports & Exports
+All reports respect role data scope; large exports run as background jobs and every export is audited. They reconcile with the locked attendance period that payroll consumes.
+| Report
+| Content
+| Key filters
+| Daily register / muster
+| Per-employee daily status for a date/period
+| date, facility, department
+| Late / early
+| Late-ins and early-outs vs grace
+| period, department
+| Absenteeism
+| Absent days / LOP per employee
+| period, facility
+| Overtime
+| Approved OT hours per employee
+| period, department
+| Work-mode summary
+| Punches/days by work mode (office/WFH/hybrid/field/anywhere)
+| period, mode
+| Geo-fence exceptions
+| Out-of-fence / flagged / mock attempts
+| period, facility
+| Coverage report
+| Present vs required headcount by shift/department
+| date, department
+| Monthly attendance
+| Per-employee month grid (P/A/L/H/WO)
+| month, employee
+| Regularisation report
+| Requests raised, approved, rejected
+| period, approver
+| Punch-location export
+| Permissioned export of punch points (inside/outside)
+| date, facility
+Behaviour. Interactive filters and drill-down to the punch; scheduled reports can be emailed; exports to Excel/PDF/CSV. The daily register and OT feed payroll; coverage and exceptions feed the operations/leadership dashboards (owned by the Reports module, sourced from Attendance). Precise coordinates appear only in the permissioned location export, not in standard reports.
+#H2 20. Edge Cases & Error Handling
+Expected behaviour for the tricky attendance cases.
+| Case
+| Expected handling
+| GPS unavailable / permission denied
+| Block the GPS punch with guidance; offer kiosk/web where allowed; never record a location-less office punch as valid
+| Low GPS accuracy
+| Reject or flag per threshold; prompt to retry in the open
+| Out-of-fence (office)
+| Reject, or flag for approval per policy; show the reason
+| Mock location detected
+| Reject and log the attempt; repeated → alert HR
+| Offline then sync
+| Queue with client_punch_id; validate on sync; idempotent (no duplicate)
+| Duplicate / rapid punches
+| De-duplicate within a short window; keep first-in/last-out
+| Night shift across midnight
+| One session on the shift's business date; in/out on different days still one day
+| Device clock tampered
+| Server compares client vs server time; large skew → flag for review
+| Missing shift / roster
+| Flag for setup; do not guess timing or coverage
+| Timezone differences
+| Store UTC; render in org timezone; judge against the shift's local time
+| Transfer effective mid-day
+| Use the work mode / fence effective at punch time
+| No check-out
+| Open session flagged; employee prompted; regularisation resolves it
+| Hybrid schedule missing
+| Fall back to configured default mode for the day (Confirm)
+| Punch after period lock
+| Rejected (PERIOD_LOCKED); handle via next open period
+| Employee views another's punches
+| FORBIDDEN; coordinates never leaked
+| Downstream event delivery fails
+| Outbox + retry; consumers idempotent
+Principle. Capture honestly, judge by the rule, and never fabricate location or time. When something is uncertain (poor GPS, missing shift), flag for a human rather than silently accept or reject the person's work.
+#H2 21. Acceptance Criteria & Test Scenarios
+Given/When/Then checks per feature area, mapped to the business rules (Section 16). Geo-validation per work mode and anti-spoofing are the highest-priority tests.
+Work modes & geo-validation
+Given an office-mode employee inside the fence, when they punch, then it is accepted (Rule 1).
+Given an office-mode employee outside the fence, when they punch, then it is rejected or flagged per policy — never silently accepted (Rule 2).
+Given a WFH employee at the registered home, when they punch, then accepted; away from home → flagged (Rule 1).
+Given an anywhere-mode employee, when they punch from any location, then accepted and location logged (Rule 4).
+Given a hybrid employee, when they punch on an office day vs a home day, then the correct fence is applied by date (Rule 1).
+Given a field employee inside their zone vs outside, when they punch, then accepted vs flagged (Rule 1).
+Anti-spoof & offline
+Given a mock-location punch, when submitted, then rejected and logged (Rule 3).
+Given an offline punch re-sent with the same client_punch_id, when it syncs twice, then one event exists (Rule 6).
+Processing & overtime
+Given multiple punches in a day, when derived, then first-in/last-out define the session (Rule 5).
+Given extra hours without approval, when computed, then no OT is paid; with approval, OT passes to payroll (Rule 10).
+Given a night shift 20:00–06:00, when derived, then it is one day on the shift's business date (Rule 8).
+Regularisation, lock & permissions
+Given a missed punch, when regularised and approved, then the day recomputes and the original is retained (Rule 12).
+Given a locked period, when a punch/edit is attempted, then PERIOD_LOCKED (Rule 11).
+Given an employee, when they request another's punches, then FORBIDDEN and no coordinates leak (Rule 14).
+QA coverage. Geo-validation across all five modes, polygon vs radius, accuracy thresholds, mock-location rejection, offline-sync idempotency, night-shift derivation, overtime accuracy, period-lock immutability, permission/negative tests, and location-privacy (no coordinates in list APIs). Field-test real GPS on devices before go-live; no critical/high defects open at sign-off.
+#H2 22. Assumptions & Open Questions (Confirm)
+Items HR/operations must confirm before policy-dependent logic is implemented. Capture, geo-validation, APIs and UI can be built in parallel against configurable rules.
+Work-mode policies — exact rule per mode, who gets which mode by default, and the office out-of-fence policy (reject vs flag).
+Geo-fence radius & accuracy — default radius per facility and the minimum GPS accuracy threshold.
+WFH home registration — whether home location is registered and whether a radius applies.
+Field zones — how zones are defined and whether out-of-zone is flagged or blocked.
+Hybrid schedule — source of office/home days (roster vs pattern) and the fallback when missing.
+Mock-location handling — reject only, or reject + escalate; tolerance for GPS drift.
+Selfie/photo capture — on or off, and for which modes/roles (default off).
+Shift, grace, break & overtime rules — grace minutes, half-day threshold, break deductions, OT multiplier and approval.
+Attendance cut-off & lock — period boundaries and cut-off date aligned to payroll.
+Regularisation limits — monthly cap and who approves.
+Location retention — how long precise coordinates are kept before minimisation.
+Kiosk usage — whether shared kiosks are deployed and how staff identify themselves there.
+This is Module 3 of the series. Same 22-section structure as Modules 1–2. Send the next module to continue.
+","complete":true},"frame":{"slug":"230e4640-d6ff-47aa-ace1-e535c63b2f05","url":"https://claude.ai/artifact/5L5CanpKEGnqYqXdBxN5Lp","artifactUrl":"https://claude.ai/artifact/5L5CanpKEGnqYqXdBxN5Lp"}}
+This doc takes suggestions. Rewording what is already here ("tighten", "improve", "review", "clean up", "this is clunky") → lay the changes in the doc as suggestions: guide( items = ["topic.index", "topic.suggestions"] ) first. Small fixes met on the way (a typo) go in as suggestions with them. The same when asked to suggest, propose or mark up, when the person wants to look before it goes in, and for a question that invites changes ("Any suggestions?", "What would you change?"): suggestions in the doc on this reply, not a list in chat and not comments. An ask for only an exact fix (a typo, a stated fact), new content, a delete or a move → save the edit as usual; the same in a doc you made in this chat, for a rewrite of the whole doc, when told to edit directly, and on an unattended run. While the person is in Suggesting mode, lay it as a suggestion. The person tells you in chat to go ahead with suggestions you laid on an earlier reply ("go ahead", "do the second one") → accept the ones they mean (topic.suggestions), rather than write the change again. Any other question about the doc → answer in chat.

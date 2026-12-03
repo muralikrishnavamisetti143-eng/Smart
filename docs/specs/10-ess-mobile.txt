@@ -1,0 +1,559 @@
+{"verdict":"allow","rev":23,"data":{"rev":23,"xml":"
+#H1 Employee Self-Service & Mobile App — Module Specification (Hospital HRMS)
+As of  · Prepared by
+Module 10 of the Hospital HRMS. Complete developer-grade specification — the Android/iOS app and web self-service that put punch, leave, payslip, roster and documents in every employee's pocket — covering all scenarios, frontend and backend, data model, APIs and inter-module links. This module is the presentation and aggregation layer: it surfaces the other modules to staff and managers; the domain logic stays in each owning module.
+#H2 1. Module Overview & Purpose
+The Employee Self-Service & Mobile App is how most hospital staff use the HRMS day to day. It puts attendance, roster, leave, payslips and documents in every employee's pocket on Android and iOS, with a matching web self-service portal — and gives managers a lightweight approvals surface. It reduces HR's manual load by letting staff serve themselves.
+What this module is (and is not). It is the presentation and aggregation layer — a client over the other modules' APIs, with a thin backend-for-frontend (BFF) that assembles screens and dispatches push. The business logic stays in the owning modules: punching is validated by Attendance, leave by Leave, payslips by Payroll. This module makes those capabilities easy to reach and fast on a phone; it does not re-implement them.
+What it surfaces
+Punch — geo-fenced check-in/out (via Attendance / Module 3).
+Roster — upcoming shifts, swap requests, open shifts (via Shifts / Module 5).
+Leave — balances, apply, track, team calendar (via Leave / Module 6).
+Payslip — payslips and tax statements (via Payroll / Module 2).
+Profile & documents — profile, documents, credential/training expiry (via Core HR / Modules 1 & 9).
+Approvals (managers) — leave, regularisation, swaps, reimbursement on the go.
+Notifications — roster changes, approvals, payslip ready, expiry alerts (via the shared notification service).
+Where its data comes from. Everything is read-through from the owning modules by employee_id; this module stores only device/session/push/app-config data, not duplicate domain records.
+Why it matters. Clinical staff work on wards and move between facilities — their primary interface is the phone. A fast, offline-tolerant app drives adoption, cuts paper and HR tickets, and makes self-service the default.
+Design rules. The app enforces the same backend RBAC as every other module (it never grants new access); punches are offline-tolerant and idempotent; the least data needed is cached on-device; and — consistent with the rest of the system — no biometric attendance (device biometrics are used only to unlock the app).
+Audience. Backend/BFF and mobile/web developers, QA, and HR/IT owners.
+#H2 2. Scope & Objectives
+This module owns the employee/manager experience and the thin aggregation layer behind it. It does not own any domain logic — that stays in the functional modules.
+In scope
+| #
+| Feature area
+| Covers
+| A
+| Employee features
+| Punch, roster, leave, payslip, profile/documents, attendance summary, announcements
+| B
+| Mobile app architecture & screens
+| React Native app, BFF/gateway, screen map, offline + push
+| C
+| Manager self-service & approvals
+| Unified approvals inbox, team present/absent, coverage
+| D
+| Offline, sync & push
+| Offline punch/read cache, idempotent sync, push notifications, deep links
+| E
+| Security on device
+| Device binding, app lock, secure tokens, remote wipe/logout
+| —
+| Auth
+| Login, MFA, optional SSO, session/token management
+Out of scope (owned by each module)
+All domain logic and records — attendance validation, roster rules, leave balances, payroll, performance — live in their modules. This module presents them.
+RBAC, the notification service and audit are provided by Company Admin (Module 7); this module consumes them.
+Objectives
+Give staff a fast, mobile-first way to do daily HR tasks — punch, leave, payslip, roster, documents.
+Work reliably on low-end devices and poor connectivity (offline-tolerant punch and read cache).
+Give managers quick, on-the-go approvals and a team view.
+Enforce exactly the same permissions and data scope as the backend — never grant more.
+Reduce HR tickets and paper by making self-service the default channel.
+Boundary. This is the experience layer. It aggregates and presents; the modules decide and record. Keeping it thin means features and screens can evolve quickly without changing business logic, and a new module can be surfaced by adding a screen, not rebuilding it.
+#H2 3. Roles & Permissions
+This module introduces no new permissions. It enforces exactly the RBAC and data scope each owning module defines, server-side, on every call. The app only shows what the backend already allows.
+| App capability
+| Employee (self)
+| Manager
+| HR / Admin
+| Punch, view own roster/leave/payslips/profile
+| ✓ (self)
+| ✓ (self)
+| ✓ (self)
+| Request leave / regularisation / swap
+| ✓ (self)
+| ✓ (self)
+| ✓ (self)
+| Update profile (as a change request)
+| ✓ (self)
+| ✓ (self)
+| ✓ (self)
+| Team present/absent & calendar
+| –
+| ✓ (own team)
+| By scope
+| Approvals inbox (leave/regularisation/swap/reimbursement)
+| –
+| ✓ (own team)
+| By scope
+| View others' sensitive data
+| –
+| –
+| Only per backend scope
+| Admin/config
+| –
+| –
+| Web console only (Module 7)
+How enforcement works. The app calls module APIs with the user's token; each module authorises the call against its own permissions and data scope (Module 7's RBAC). The BFF aggregates only data the user is allowed to see. Hiding UI is never the security boundary — the API is.
+Device binding. A user's app install is a registered device; actions carry the device/app token. Sensitive actions may require the app to be unlocked (PIN/biometric). Admin configuration is deliberately not in the app — it lives in the web admin console (Module 7).
+Manager scope. Managers see and approve only their team's items; the approvals inbox is a consolidated, scope-filtered view fed by the modules.
+No elevated permissions. There is no app-only permission; everything the app can do maps to a backend permission (attendance.punch.self, leave.apply.self, leave.approve, payslip.view.self, etc.) already defined by the owning modules.
+#H2 4. Key Concepts & Entities
+Precise meanings used across the API, data model and UI.
+| Term
+| Meaning
+| ESS
+| Employee Self-Service — the self-serve experience (mobile + web).
+| Mobile app
+| The React Native Android/iOS app.
+| Web ESS
+| The browser self-service portal.
+| BFF (backend-for-frontend)
+| A thin aggregation API that assembles app screens from module APIs and handles push.
+| API gateway
+| The entry point that authenticates and routes app calls to modules.
+| Device
+| A registered app install, bound to the user.
+| Device binding
+| Tying an app install to a user and device so tokens/actions are attributable.
+| Push token
+| The FCM/APNs token used to deliver push notifications to a device.
+| App session / token
+| The JWT access/refresh tokens the app holds for authenticated calls.
+| Offline queue
+| Client-side store of actions (e.g. a punch) made offline, synced later.
+| Idempotency key
+| A per-action client id so a re-sent action is not duplicated.
+| Home dashboard
+| The app's landing screen aggregating today's shift, quick punch, balances and notifications.
+| Deep link
+| A link (often from a push) that opens a specific authenticated screen.
+| App config
+| Server-driven settings (enabled features, min version, branding) the app fetches.
+| Read-through
+| Fetching data live from the owning module rather than storing a copy.
+| Notification preference
+| A user's per-category channel/opt-out choice.
+Experience-vs-record principle. This module holds only the artefacts of using the system (device, session, push token, preferences, cached reads). The records — attendance, leave, payslip — are owned and stored by their modules and fetched read-through. The app is a window, not a warehouse.
+#H2 5. Feature Area A — Employee Features
+These are the day-to-day things staff do on the app. Each is a thin UI over its owning module's API — the module validates and records; the app presents.
+| Feature
+| What the employee does
+| Owning module
+| Geo-fenced punch
+| Check in/out from within the facility geo-fence; optional selfie if enabled; offline-tolerant
+| Attendance (M3) + Capture (M4)
+| My roster
+| See upcoming shifts, get change alerts, request swaps, volunteer for open shifts
+| Shifts (M5)
+| Leave
+| Check balances, apply, track approval, view team calendar
+| Leave (M6)
+| Payslips & tax
+| View/download payslips and tax statements
+| Payroll (M2)
+| Attendance summary
+| Monthly attendance, overtime, late/early, raise regularisation
+| Attendance (M3)
+| Profile & documents
+| View/update profile (change request), view documents, credential/training expiry
+| Core HR (M1), Performance (M9)
+| Approvals (managers)
+| Approve leave/regularisation/swap/reimbursement
+| Leave/Attendance/Shifts/Reimbursement
+| Announcements & directory
+| Hospital notices; staff directory within permission
+| Company Admin / Core HR
+Home dashboard. The landing screen aggregates the most-used items: today's shift and a one-tap punch, leave balance, latest payslip, pending approvals (managers), and recent notifications — assembled by the BFF in one call so the app opens fast.
+Consistency. Every action goes to its owning module, so what the employee sees on the app exactly matches the web and the back-office (e.g. a leave applied on the app is the same request HR sees).
+Hospital fit. The feature set targets ward reality: a nurse opens the app at shift start, punches in within the geo-fence, sees tonight's assignment, checks a leave balance, and gets a push when her credential is near expiry — all without a desktop.
+Pointer, not owner. This section lists what the app surfaces; the detailed rules for each feature live in the owning module's spec (M2–M6, M9).
+#H2 6. Mobile App Architecture
+The app is a thin presentation and aggregation layer. The React Native client calls a BFF / API gateway that authenticates, passes through each module's RBAC, aggregates requests, handles offline sync and push registration, and reads through to the module services — which remain the system of record. The app stores only device, session, push and app-config data; it never duplicates domain data.
+#H2 7. Feature Area C — Manager Self-Service & Approvals
+Managers in a hospital are rarely at a desk, so the app gives them quick approvals and a live team view — all scope-filtered to their team and fed by the owning modules.
+Unified approvals inbox
+A single inbox aggregates everything awaiting the manager's decision: leave, attendance regularisation, shift swaps/open shifts, and reimbursement — each item deep-links to its detail with the context needed to decide.
+Approve/reject with a comment; the decision is sent to the owning module, which applies and records it (the app just relays).
+Items show coverage/balance context where relevant (e.g. a leave item shows the roster/coverage impact from Shifts).
+Team view
+Present / absent now for the manager's team (from Attendance's live board), and the team leave calendar (from Leave) — to plan around who is off or short.
+Coverage indicators for the current shift where a roster exists (from Shifts).
+On-the-go actions
+Approve between rounds; raise an open shift for cover; nudge a pending self-assessment or overdue training (links to Performance).
+Scope & consistency
+The inbox and team views are scope-filtered to the manager's team server-side; the manager never sees beyond their scope.
+Decisions are identical to those made on the web — same approval, same audit — because the app calls the same module endpoints.
+Rules
+Managers approve only their team's items (enforced by the owning module, not the app).
+Each decision is executed and audited by the owning module; the app is a relay surface.
+Coverage/balance context shown is read-through from Shifts/Leave, never recomputed here.
+#H2 8. Feature Area D — Offline, Sync & Push Notifications
+Hospitals have patchy connectivity, so the app must work without a live network, and push keeps staff informed of time-sensitive events.
+Offline tolerance
+Punch offline — a check-in/out made offline is stored locally with its timestamp, location and an idempotency key (client_punch_id); it syncs on reconnect. No punch is lost or doubled.
+Read cache — the last-synced roster, leave balance and latest payslip are cached so staff can view them offline; cached views are clearly marked “last updated”.
+Queued actions — other actions made offline (e.g. a leave draft) queue and submit on reconnect.
+Sync
+On reconnect the app flushes its queue; each action carries an idempotency key so re-sends never duplicate; the server acknowledges each before the client clears it.
+Read data refreshes on open and on pull-to-refresh; stale indicators show when data is from cache.
+Push notifications (FCM / APNs)
+The app registers a push token per device; the shared notification service (Module 7) dispatches pushes for roster changes, approval pending/decided, payslip ready, credential/training expiry, and announcements.
+Pushes carry deep links that open the relevant authenticated screen; tapping a “leave approved” push opens that leave request.
+Dedupe & preferences — one push per recipient/event; users can set per-category preferences and quiet hours where policy allows.
+Rules
+Offline actions are idempotent and acknowledged before the client clears them (no loss, no duplication).
+Cached reads are clearly marked and never treated as authoritative for a decision.
+A push opens only an authenticated, authorised screen (deep links re-check permission).
+Push delivery honours the user's notification preferences (Section 18).
+#H2 9. Feature Area E — Security on Device
+The app holds access to sensitive HR data on a personal phone, so on-device security is designed in — without using biometrics for attendance.
+Device binding & registration
+Each app install registers as a device bound to the user; actions and push carry the device/app token.
+A user can have limited active devices; registering a new device is visible and can require re-authentication.
+App lock
+Optional PIN or device-biometric app lock (fingerprint/face on the phone) to open the app — used only to unlock the app, never to record attendance.
+Configurable auto-lock after inactivity; re-prompt before sensitive actions (e.g. viewing a payslip).
+Secure token storage
+Access/refresh tokens are stored in the platform secure store (Keychain/Keystore), never in plain storage; short-lived access tokens with refresh rotation.
+Device integrity
+Optional root/jailbreak detection and OS-version checks; policy can warn or restrict on compromised devices (Confirm).
+Remote logout & wipe
+A lost/stolen device can be remotely logged out (token revoked) and its local cache wiped on next launch; the user can see and revoke their devices.
+Session policy
+Session timeout, token expiry/rotation and forced re-auth are configured centrally (Module 7).
+No biometric attendance. Consistent with the whole system, device biometrics are used only to unlock the app — attendance is captured by geo-fenced punch (Modules 3/4), never by fingerprint/face.
+Rules
+Tokens live only in the secure store; nothing sensitive is written to logs or plain storage.
+A revoked/lost device cannot act; its cache is wiped on next launch.
+App-lock biometric is for unlocking only; it never substitutes for an attendance punch.
+Transport is TLS; cached data on-device is minimised and protected.
+#H2 10. End-to-End Scenarios & User Stories
+The full set of app/ESS scenarios, each with actor, steps, outcome and edge cases. The validation for each happens in the owning module; this covers the experience and aggregation.
+S1 — Login + MFA. Actor: Employee. Signs in with credentials and an OTP (or SSO). Outcome: tokens stored in the secure store; device bound; home dashboard loads in one BFF call. Edge: wrong OTP/lockout handled; SSO failure falls back to password.
+S2 — Punch from the app. Actor: Nurse. Taps punch-in on the ward; the app sends location to Attendance, which validates the geo-fence. Outcome: accepted/flagged result shown instantly. Edge: offline → queued and synced (S9); poor GPS → guided to retry.
+S3 — View roster & request swap. Actor: Nurse. Opens My Roster, requests to swap a night shift. Outcome: the swap request goes to Shifts; status tracked. Edge: swap breaking a rule is rejected by Shifts; the app shows the reason.
+S4 — Apply leave & see balance. Actor: Employee. Checks balance, applies for 2 days. Outcome: Leave records the request; the app shows days charged and status. Edge: insufficient balance is blocked by Leave; shown clearly.
+S5 — Download payslip. Actor: Employee. Opens Payslips, downloads the latest via a signed URL. Outcome: own payslip only; the view is audited. Edge: no payslip yet → empty state; another's payslip is never accessible.
+S6 — Update profile (change request). Actor: Employee. Edits phone/address. Outcome: a change request is sent to Core HR for HR approval. Edge: core fields are not self-editable.
+S7 — Credential-expiry push. Actor: Doctor. Gets a push that a licence/training expires in 45 days. Outcome: tapping it deep-links to the credential/training screen. Edge: re-check permission on deep link.
+S8 — Manager approves leave on mobile. Actor: Manager. Opens the approvals inbox, sees coverage impact, approves. Outcome: Leave applies/records it; the applicant is notified. Edge: scope-filtered — only the manager's team appears.
+S9 — Offline punch sync. Actor: Employee. Punches with no signal. Outcome: queued with an idempotency key; syncs on reconnect; no duplicate. Edge: re-sent batch returns the same result (idempotent).
+S10 — Lost phone / remote logout. Actor: Employee/IT. Reports a lost phone. Outcome: the device is remotely logged out (token revoked); local cache wiped on next launch. Edge: re-registration requires re-auth.
+S11 — Low connectivity. Actor: Employee. Opens the app on a weak network. Outcome: cached roster/balance/payslip shown with a “last updated” marker; actions queue. Edge: stale data is never used for a binding decision.
+S12 — Forced update. Actor: System. The app version is below the minimum. Outcome: a forced-update prompt; the app blocks until updated (security/compat). Edge: critical security fix → hard block.
+#H2 11. Data Model
+This module stores very little domain data — only what it needs to run the app experience. Everything else is read-through from the owning modules and never duplicated.
+Collections owned (MongoDB)
+| Collection
+| Purpose
+| Key fields
+| app_devices
+| Registered app installs
+| device_id, employee_id, platform, app_version, status, last_seen
+| push_tokens
+| Push delivery tokens
+| device_id, provider (fcm/apns), token, status
+| app_sessions
+| Active sessions
+| employee_id, device_id, refresh_token_ref, issued_at, expires_at, revoked
+| notification_prefs
+| Per-user push preferences
+| employee_id, category, channels[], quiet_hours, opt_out
+| app_config
+| Server-driven app settings
+| key, value, min_version, feature_flags, branding
+Client-side only (on-device, not a server collection)
+offline_queue — actions made offline (punch, drafts) with idempotency keys, held in the app's secure local store until synced.
+Read cache — last-synced roster/balance/payslip for offline viewing, marked with a timestamp.
+Read-through (not stored here)
+Attendance events, roster assignments, leave requests/balances, payslips, profile/documents, performance/credentials — all fetched live from their modules by employee_id.
+Relationships. app_devices.employee_id / app_sessions.employee_id reference Core HR; push dispatch uses push_tokens; notification_prefs drive the shared notification service's channel selection.
+Indexing
+app_devices: (employee_id + status); unique device_id.
+app_sessions: (employee_id + revoked), expiry index; push_tokens: (device_id), token lookup.
+notification_prefs: (employee_id + category); app_config: key.
+Integrity. The module keeps no authoritative domain records — a bug here cannot corrupt attendance, leave or payroll data, because it doesn't own them. Sessions/devices are revocable; offline actions reconcile idempotently against the owning module; cached reads are advisory, never authoritative.
+#H2 12. API Specification
+The app talks to a BFF/API gateway under /api/v1/app. Most calls proxy to the owning modules (with the user's token); a few aggregate several modules into one screen payload, or manage device/session/push. JWT-authenticated; the gateway never bypasses a module's RBAC.
+| Method & path
+| Purpose
+| POST /app/auth/login · /mfa · /refresh · /logout
+| Auth, MFA, token refresh, logout
+| POST /app/devices · DELETE /app/devices/{id}
+| Register / revoke a device
+| PUT /app/push-token
+| Register/update the push token
+| GET/PUT /app/notification-prefs
+| Notification preferences
+| GET /app/config
+| App config, feature flags, min version
+| GET /app/home
+| Aggregated home dashboard (shift, punch state, balances, approvals, notifications)
+| GET /app/approvals
+| Aggregated manager approvals inbox across modules
+| POST /app/punch
+| Punch (proxies to Attendance; idempotent)
+| * /app/leave/* · /roster/* · /payslips/* · /profile/*
+| Proxy to the owning modules
+Sample — aggregated home dashboard
+Sample — punch (proxied, idempotent)
+Conventions. Aggregation endpoints fail soft — if one module is down, its card shows an error state while the rest render. Errors from proxied calls pass through the owning module's codes. client_punch_id makes punches idempotent. Forced-update is signalled via /app/config. OpenAPI auto-generated by FastAPI.
+#H2 13. Frontend Specification
+The primary surface is the React Native app (Android + iOS); the web ESS (React) mirrors it for desk-based staff. Both consume the BFF.
+Mobile app (React Native)
+| Area
+| Screens
+| Auth
+| Login, OTP/MFA, SSO, forgot password, biometric/PIN unlock
+| Home
+| Role dashboard: today's shift, one-tap punch, balances, approvals, notifications
+| Attendance
+| Punch (map/GPS), attendance history, regularisation
+| Roster
+| My shifts, swap request, open shifts
+| Leave
+| Balances, apply, requests, team calendar
+| Payroll
+| Payslips, tax statements (download)
+| Profile
+| Profile, documents, credential/training expiry
+| Manager
+| Approvals inbox, team present/absent, coverage
+| Notifications
+| List + deep-link targets
+App behaviour
+Navigation — bottom tabs (Home, Attendance/Roster, Leave, Profile) + a manager tab when applicable; deep links route to specific screens.
+Offline — offline banner; cached views marked “last updated”; queued-action indicators; automatic sync on reconnect.
+Push & biometric — push registration; app-lock (PIN/device biometric) on launch and before sensitive views.
+Performance — fast cold start, minimal payloads via the BFF, works on low-end devices and 2G/3G; images/documents lazy-loaded.
+Web ESS (React)
+The same self-service for staff at a desk — profile, attendance, leave, payslips, documents, approvals — within the same role model, responsive layout.
+UI states. Loading skeletons, empty, error (retry), offline/cached, partial (one card failed while others load), success toasts, forced-update screen.
+Role-based rendering. Employees see self; managers get the manager tab/inbox within scope; nothing is shown that the API wouldn't authorise. Hidden UI is never the security boundary.
+Accessibility & localisation. Large tap targets for gloved/quick punching; screen-reader labels; dynamic type; high contrast; WCAG 2.1 AA; local language(s) and org timezone; clear, friendly error/empty copy.
+#H2 14. Backend Specification (FastAPI)
+FastAPI powers the BFF / API gateway. It authenticates, aggregates, dispatches push and manages devices — but orchestrates rather than decides; the modules own the logic.
+Layers
+Gateway / routers — /app/*; authenticate, route proxied calls, serve aggregated screens.
+Services — AuthService (login/MFA/SSO/token), DeviceService, AggregationService (home, approvals), ProxyService, PushService, ConfigService, OfflineSyncService.
+Repositories — the small device/session/push/config/prefs collections.
+Module clients — typed clients to Attendance, Shifts, Leave, Payroll, Core HR, Performance.
+RBAC — the gateway forwards the user's token; each module authorises. The gateway adds no privileges.
+Aggregation (BFF)
+AggregationService fans out to several modules in parallel to build the home dashboard and the manager approvals inbox, then composes one response. It fails soft: a slow/failed module degrades its card, not the whole screen; responses are cached briefly where safe.
+Auth & sessions
+AuthService issues short-lived access + refresh tokens, supports MFA and optional SSO (delegated to Module 7's config), binds the session to a device, and supports remote logout (revoke).
+Proxying
+ProxyService passes app calls (punch, apply leave, approve) to the owning module with the user's token; it never re-implements validation. Errors pass through.
+Push & notifications
+PushService registers tokens and delivers pushes dispatched by the shared notification service (Module 7) via FCM/APNs, honouring preferences and dedupe; invalid tokens are pruned.
+Offline sync & idempotency
+OfflineSyncService accepts queued actions with idempotency keys and forwards them idempotently to the owning module (e.g. a punch to Attendance), so re-sends never duplicate.
+Integrity & resilience. The gateway holds no authoritative domain data; aggregation is resilient to a single module failing; tokens/devices are revocable; forced-update and feature flags are served from config.
+Events consumed. It subscribes to module events (e.g. roster.published, leave.approved, payslip.generated, credential.expiring) to trigger pushes and invalidate caches; it emits app.device.registered, app.session.revoked, push.delivered for audit/analytics.
+#H2 15. Inter-module Integration
+The app owns no domain data. Every screen is composed from other modules' APIs through the BFF, and every action the employee takes is routed to the module that owns it, under that module's own rules and RBAC. The table lists the main flows.
+| Module
+| App reads (shows)
+| App sends (routes)
+| Core HR
+| Profile, org, documents, lifecycle status
+| Profile-update and document requests
+| Attendance
+| Punch state, daily/monthly status, hours
+| Punch in/out (geo-fenced, offline-idempotent), regularisation
+| Attendance Devices and Kiosks
+| —
+| Shared-kiosk punch capture (fallback channel)
+| Flexible Shift and Roster
+| Published roster, upcoming shifts, open shifts
+| Swap requests, open-shift pick-up
+| Leave
+| Balances, history, holiday calendar
+| Leave apply; manager approve/reject
+| Payroll
+| Payslips, YTD earnings/deductions (PDF)
+| — (view/download only)
+| Performance
+| Goals, ratings, pending tasks, training status
+| Self-assessment, task completion
+| Company Administration
+| Auth/SSO, RBAC, policies, templates, config
+| Device/push registration; policy acknowledgement; audit context
+All figures reconcile exactly with the web/back-office view; the app never recomputes or stores domain data, and introduces no new permissions.
+#H2 16. Business Rules & Validations
+Authoritative rules the BFF/app enforce, numbered for reference from tests (Section 21). The app adds convenience, never new authority.
+Enforce, don't re-implement. Every action is authorised and validated by the owning module; the app/BFF never re-implements business rules or grants new permissions.
+RBAC pass-through. Calls carry the user's token; each module enforces its permissions and data scope; the gateway adds no privileges.
+Device bound & authenticated. Actions come only from a registered, authenticated device; a revoked device cannot act.
+Idempotent offline actions. Offline actions carry an idempotency key; re-sends never duplicate (e.g. a punch posts once to Attendance).
+Read-through, no duplicate store. The app stores no authoritative domain records; it fetches live and caches only for display (marked, advisory).
+Cache is advisory. Cached data is never used as the basis for a binding decision; actions validate against the live module.
+Deep links re-authorise. A deep link (e.g. from a push) opens only an authenticated, authorised screen — permission is re-checked.
+Notifications respect scope & prefs. Pushes are sent only to permitted recipients and honour their preferences/quiet hours; one per recipient/event.
+Aggregation fails soft. A failing module degrades its card, not the whole screen; no fabricated data is shown.
+Forced update. When below the minimum version, the app blocks until updated (security/compatibility), signalled via config.
+Secure tokens. Tokens live only in the platform secure store; short-lived with refresh rotation; nothing sensitive in logs.
+Remote revocation. A lost/stolen device can be logged out server-side; its cache wipes on next launch.
+No biometric attendance. Device biometrics unlock the app only; attendance is geo-fenced punch, never fingerprint/face.
+Consistency with web/back-office. An action on the app is identical to the same action on the web — same record, same audit (owned by the module).
+Sensitive-view audit. Payslip and document views/downloads are audited (by the owning module) via the app too.
+#H2 17. Security, Privacy & On-device Protection
+The app carries access to sensitive HR data on personal phones, so security spans authentication, the device, transport and the data cached locally.
+Authentication
+Login with password + MFA (OTP), or SSO via the hospital IdP (configured in Module 7).
+Short-lived access tokens with refresh rotation; session bound to the device; forced re-auth per policy.
+Token & on-device storage
+Tokens stored only in the platform secure store (Keychain/Keystore); never in plain storage or logs.
+Least data on device — only what's needed for offline viewing is cached, protected, and wiped on logout/remote-wipe.
+Device protection
+Device binding and limited active devices; app lock (PIN / device biometric) with auto-lock; optional root/jailbreak detection and OS checks.
+Remote logout / wipe for lost devices; users can view and revoke their own devices.
+Transport & access
+All traffic over TLS; the gateway enforces each module's RBAC (no privilege escalation at the app layer).
+Deep links re-check authorisation before opening a screen.
+Privacy
+Cached personal data (payslip figures, roster) is minimised, protected and cleared on logout; location is used only at punch time (per Attendance's privacy rules), never tracked continuously.
+The app never collects biometric data for attendance.
+Audit
+Sensitive actions via the app — punch, leave apply/approve, payslip/document view/download — are audited by the owning module (shared audit service), with the device/session context.
+Compliance. Aligns with data-protection law (health-adjacent HR data) and the hospital's mobile-security policy (MDM where used). Logging: no tokens, payslip figures, or personal data in app or gateway logs.
+#H2 18. Notifications & Push
+The app is the main channel for reaching employees, so push is a first-class concern — but the app delivers notifications, it does not decide them. Each module raises its own events; Company Admin's notification service renders them from templates; the app registers devices and shows them.
+Push registration
+On login the app registers its push token (FCM / APNs) against the device record; tokens are refreshed and stale ones pruned on delivery failure.
+A user with several devices receives on all active ones; logout/remote-wipe deregisters the token.
+What triggers a push (examples, owned by each module)
+Leave: request approved/rejected; approval awaiting your action.
+Shifts: roster published; shift changed; swap request/approval; open shift offered.
+Attendance: missed-punch reminder; regularisation approved.
+Payroll: payslip available.
+Performance: appraisal task due; goal assigned.
+Core HR / Company Admin: document expiring; policy acknowledgement required; broadcast.
+Delivery & rendering
+Each notification carries a deep link to the exact screen; opening it re-checks authorisation.
+Preferences (per-category opt-in, quiet hours) are honoured by the notification service; critical items (e.g. roster publish) may be non-optional per policy.
+In-app notification centre lists history with read/unread; badge counts reflect pending actions.
+Fallback to SMS/email (via the shared service) when push is undeliverable, per policy.
+Rules. The app never invents notification content or logic; it only registers tokens, displays what the service sends, tracks read state, and routes deep links. Localisation and templates live in Company Admin.
+#H2 19. Reports & Analytics
+The app is a consumption surface, not a reporting engine. Employee-facing views are personal summaries read from module APIs; organisation-wide reporting lives in the owning modules and the reporting layer.
+Employee-facing views (self only)
+My attendance — month calendar with present/absent/leave/holiday, hours, late marks (from Attendance).
+My leave — balances per type, applied/approved history, upcoming holidays (from Leave).
+My payslips — current and historical payslips, YTD earnings/deductions, downloadable PDF (from Payroll).
+My roster — upcoming shifts, swaps, open shifts (from Shifts).
+My performance — goals, ratings, pending tasks, training/certification status (from Performance).
+My documents — personal + issued documents and expiry status (from Core HR / Company Admin).
+Manager-on-mobile views (team, if permitted)
+Pending approvals count (leave, swaps, regularisations, appraisals).
+Team-on-leave today / roster coverage glance — read-through from the owning modules, gated by the same RBAC as web.
+Operational telemetry (for admins, not employees)
+App adoption: active devices, version spread, login success, push delivery/opt-in rates, offline-sync failures, crash/ANR.
+Surfaced in the Reports/admin module, not inside the employee app.
+Rules. No metric is computed or stored in the app layer; every figure is read-through and must reconcile exactly with the web/back-office view. Exports (payslip PDF, attendance summary) are generated by the owning module, not assembled on the device.
+#H2 20. Edge Cases & Error Handling
+Because the app runs on personal phones over unreliable networks, most edge cases are about connectivity, time, and state drift. The guiding principle: fail safe, never fabricate, and let the owning module be the source of truth.
+Connectivity & sync
+Offline punch: queued locally with a client-generated idempotency key and captured timestamp; replayed on reconnect; the server de-duplicates so a retry never double-punches.
+Partial sync / app killed mid-queue: queue is persisted; unsent actions survive restart and replay in order.
+Stale cache: cached payslip/roster/leave is shown with a "last updated" marker and silently refreshed; actions always hit live APIs.
+Time & location
+Clock tampering: server trusts its own receive time and the captured monotonic/attested time, not raw device clock, for attendance.
+GPS denied / inaccurate / spoofed suspected: punch is flagged per Attendance rules, not silently accepted; user is told why.
+Timezone / DST change while travelling: timestamps stored in UTC with facility timezone applied by the owning module.
+Auth & device
+Token expired mid-action: silent refresh; if refresh fails, the in-progress action is preserved and retried after re-login.
+Permission changed server-side (role revoked): next call returns forbidden; app removes the screen and refreshes the menu from RBAC.
+Lost/replaced device: remote logout invalidates tokens and clears cached data on next contact.
+Forced-update / unsupported OS: app blocks with an update prompt rather than running against an incompatible API.
+Data & concurrency
+Approval already actioned elsewhere: app shows the current state (e.g. "already approved") instead of a duplicate action.
+Deep link to a deleted/forbidden record: graceful "not available" screen, no crash.
+Document too large / unsupported type on upload: rejected client-side with a clear message before transfer.
+General. Every error surfaces a plain-language message and a safe next step; nothing is silently dropped; no domain state is invented on the device. Unexpected server errors are logged (without sensitive data) and retried with backoff where safe.
+#H2 21. Acceptance Criteria & Test Scenarios
+Acceptance is defined by behaviour the employee can observe, with correctness always measured against the owning module's web view.
+Acceptance criteria (representative)
+A user can log in with password + MFA or SSO, and the app binds to the device.
+The home screen shows today's shift, punch state, pending approvals, and recent notifications, all read live.
+An employee can punch in/out within a valid geo-fence; outside it, the punch is flagged/rejected with a clear reason — never silently accepted.
+A punch made offline is queued and, on reconnect, appears exactly once in Attendance (idempotent).
+An employee can apply for leave, see live balances, and receive push on approval/rejection; the result matches the Leave module.
+Payslips list and open as PDF, matching Payroll exactly; nothing is recomputed on device.
+Roster shows published shifts and allows swap requests routed to the Shifts approval flow.
+A manager (if permitted) can approve leave/swaps from the app, with the same RBAC as web; a revoked role immediately loses the screen.
+Logout and remote-wipe clear cached data and deregister push.
+A forced-update build blocks access until updated.
+Test scenarios
+| #
+| Scenario
+| Expected
+| 1
+| Login with wrong OTP
+| Rejected, no token issued, retry allowed
+| 2
+| SSO login
+| Session via IdP, device bound
+| 3
+| Punch inside geo-fence
+| Accepted, visible in Attendance
+| 4
+| Punch outside geo-fence
+| Flagged/rejected with reason
+| 5
+| Punch offline, reconnect
+| Single de-duplicated punch
+| 6
+| Double-tap punch / retry
+| One punch only (idempotency key)
+| 7
+| GPS spoof suspected
+| Flagged per Attendance rules
+| 8
+| Apply leave, insufficient balance
+| Blocked by Leave rule, clear message
+| 9
+| Leave approved on web
+| Push received, status updates in app
+| 10
+| Open payslip
+| PDF matches Payroll figures
+| 11
+| Request shift swap
+| Routed to Shifts approval, status tracked
+| 12
+| Role revoked while logged in
+| Forbidden screen removed on next call
+| 13
+| Token expires mid-action
+| Silent refresh, action completes
+| 14
+| Deep link to forbidden record
+| Graceful "not available"
+| 15
+| Remote wipe
+| Cache cleared, token deregistered
+| 16
+| Forced update
+| Access blocked until app updated
+| 17
+| Stale cached roster
+| "Last updated" shown, refreshes live
+| 18
+| Multi-device login
+| Push to all active devices
+Non-functional. App cold start and key screens respond within target budgets on a mid-range device; offline queue survives restart; no sensitive data in logs; accessibility (font scaling, screen-reader labels) on primary flows.
+#H2 22. Assumptions & Open Questions
+Assumptions
+The mobile app is a presentation / BFF layer; all domain logic, validation and data ownership stay in the respective modules (Core HR, Attendance, Shifts, Leave, Payroll, Performance, Company Admin).
+Every API the app consumes already exists and enforces its own RBAC; the app introduces no new permissions.
+Attendance is geo-fenced (mobile GPS, web, shared kiosk); device biometrics (Face/fingerprint) are used only to unlock the app, never as attendance evidence — there is no biometric attendance.
+Employees have a smartphone with location services; shared kiosks cover those who do not.
+Identity, MFA and SSO are configured centrally in Company Admin.
+Push uses FCM/APNs; SMS/email fallback is available via the shared notification service.
+Network is intermittent; offline support is required for viewing cached data and for punch capture.
+Open questions (to confirm)
+Which platforms and minimum OS versions are in scope, and is a tablet layout required?
+Is an MDM in use, and should the app enforce managed-device policies (e.g. no screenshots of payslips)?
+Exact list of actions permitted to managers on mobile vs web-only.
+Offline retention window for cached payslips/roster, and whether payslip viewing is allowed offline at all.
+Should root/jailbreak detection block usage or only warn?
+Per-category notification opt-outs: which categories are mandatory by policy?
+Is in-app document upload (e.g. certificates) in scope at launch, and size/type limits.
+Languages/localisation required for the UI.
+Prepared by Krishns. This module specification is part of the Hospital HRMS documentation set and should be read with the Core HR, Attendance, Attendance Devices & Kiosks, Flexible Shift & Roster, Leave, Payroll, Performance, and Company Administration module specifications it integrates with.
+","complete":true},"frame":{"slug":"ae5d4640-00c6-48b5-9faf-aeab6a173039","url":"https://claude.ai/artifact/NXp8yDDM7MPBLhcDcFpmwv","artifactUrl":"https://claude.ai/artifact/NXp8yDDM7MPBLhcDcFpmwv"}}
+This doc takes suggestions. Rewording what is already here ("tighten", "improve", "review", "clean up", "this is clunky") → lay the changes in the doc as suggestions: guide( items = ["topic.index", "topic.suggestions"] ) first. Small fixes met on the way (a typo) go in as suggestions with them. The same when asked to suggest, propose or mark up, when the person wants to look before it goes in, and for a question that invites changes ("Any suggestions?", "What would you change?"): suggestions in the doc on this reply, not a list in chat and not comments. An ask for only an exact fix (a typo, a stated fact), new content, a delete or a move → save the edit as usual; the same in a doc you made in this chat, for a rewrite of the whole doc, when told to edit directly, and on an unattended run. While the person is in Suggesting mode, lay it as a suggestion. The person tells you in chat to go ahead with suggestions you laid on an earlier reply ("go ahead", "do the second one") → accept the ones they mean (topic.suggestions), rather than write the change again. Any other question about the doc → answer in chat.

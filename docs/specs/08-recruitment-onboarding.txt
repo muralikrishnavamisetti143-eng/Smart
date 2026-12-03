@@ -1,0 +1,616 @@
+{"verdict":"allow","rev":23,"data":{"rev":23,"xml":"
+#H1 Recruitment & Onboarding — Module Specification (Hospital HRMS)
+As of  · Prepared by
+Module 8 of the Hospital HRMS. Complete developer-grade specification — from manpower requisition through applicant tracking, interviews and offer, to digital onboarding and credential verification — covering all scenarios, frontend and backend, data model, APIs and inter-module links. On activation it hands a hired candidate to Core HR as one canonical employee; for clinicians, activation is gated on verified credentials.
+#H2 1. Module Overview & Purpose
+Recruitment & Onboarding manages hiring from the moment a department needs a post filled to the day the new joiner is active in the system — with the credential checks a hospital must perform before anyone treats a patient. It covers manpower requisition, applicant tracking, interviews and offer, then digital onboarding and verification, and finally hands the hired candidate to Core HR as one canonical employee.
+What it owns
+Requisition & approval — a department's request for a position, approved against budgeted headcount.
+Job posting & applicant tracking (ATS) — publishing openings and moving candidates through a pipeline.
+Interviews & selection — scheduling, structured feedback and the hire decision.
+Offer & digital onboarding — offer letter, acceptance, pre-boarding, task checklist, and activation.
+Credential & licence verification — the hospital-critical gate that blocks clinical activation until licences are verified.
+Where its inputs come from. Departments, designations and grades, and the requisition/offer workflows and document templates, from Company Admin (Module 7); it runs approvals through the shared engine and sends notifications through the shared service.
+What it produces. On activation it creates the employee in Core HR (Module 1) as one canonical record with a login — Recruitment is the one module that writes a new employee into Core HR. It also feeds verified credentials to Compliance.
+Why credential verification matters. No clinician works without a valid licence. Activation is gated: a clinical hire cannot be marked active, rostered to clinical duty, or paid clinical allowances until their registration/licence is verified. This is the hospital-specific heart of the module.
+Design rules. Only approved vacancies are published; a hire becomes exactly one Core HR identity (a returning ex-employee is linked, not duplicated); activation requires mandatory documents and, for clinicians, verified credentials; candidate personal data is handled under consent and retention rules.
+Audience. Backend and frontend developers, QA, HR/recruitment owners and hiring managers.
+#H2 2. Scope & Objectives
+This module owns the hiring journey up to activation. The employee record and everything after (pay, attendance, roster) belong to other modules; Recruitment hands the hire over.
+In scope
+| #
+| Feature area
+| Covers
+| A
+| Requisition & approval
+| Position request, budget check, approval, link to posting
+| B
+| Job posting & ATS
+| Publish openings, capture applications, pipeline, resume store
+| C
+| Interviews & selection
+| Scheduling, structured feedback/scores, hire decision
+| D
+| Offer & digital onboarding
+| Offer, acceptance, pre-boarding, task checklist, activation
+| E
+| Credential & licence verification
+| Verify licences/qualifications/background; gate clinical activation
+Out of scope (owned elsewhere)
+The employee master record and lifecycle → Core HR (Module 1); Recruitment creates it on activation but does not own it afterward.
+Payroll, attendance, rostering → their modules (they pick up the new employee once active).
+Requisition/offer workflows and document templates → configured in Company Admin (Module 7); Recruitment runs them.
+Objectives
+Fill positions through a controlled flow — approved requisition, tracked pipeline, structured selection, clean offer.
+Make onboarding digital and fast, so a new joiner is set up before day one.
+Guarantee no clinician is activated or rostered until their credentials are verified.
+Create exactly one canonical employee on hire — never a duplicate identity.
+Handle candidate data lawfully — consent, access control and retention.
+Boundary. Recruitment is responsible until activation; Core HR is responsible from activation. The handover creates the canonical employee; from that moment the person is an employee governed by Core HR and the operational modules.
+Note (Confirm): the client's brief uses the phrase “recruitment brochure” — this spec assumes a full applicant-tracking module; if only a brochure/careers page is wanted, Feature areas B–C narrow accordingly (Section 22).
+#H2 3. Roles & Permissions
+Hiring involves several roles with different access to candidate data, which is sensitive. Every action is backend-authorised with a data scope, and candidate PII is restricted to those who need it.
+| Action
+| Super Admin
+| HR / Recruiter
+| Hiring Manager
+| Interviewer
+| Candidate
+| Raise requisition
+| ✓
+| ✓
+| ✓ (own dept)
+| –
+| –
+| Approve requisition
+| ✓
+| ✓
+| – (HR/budget approves)
+| –
+| –
+| Publish job / manage channels
+| ✓
+| ✓
+| –
+| –
+| –
+| View candidate profile / resume
+| ✓
+| ✓
+| Own requisition's candidates
+| Assigned candidates only
+| Self
+| Move pipeline stage
+| ✓
+| ✓
+| Recommend
+| –
+| –
+| Schedule interview
+| ✓
+| ✓
+| ✓ (own)
+| –
+| Accept slot
+| Record interview feedback
+| ✓
+| ✓
+| ✓
+| ✓ (own)
+| –
+| Generate / send offer
+| ✓
+| ✓
+| Recommend
+| –
+| Receive
+| Accept offer
+| –
+| –
+| –
+| –
+| ✓ (self)
+| Manage onboarding tasks
+| ✓
+| ✓
+| Own-dept tasks
+| –
+| Own tasks
+| Verify credentials
+| ✓
+| ✓
+| –
+| –
+| Upload own
+| Activate employee (to Core HR)
+| ✓
+| ✓
+| –
+| –
+| –
+| View recruitment reports
+| All
+| HR scope
+| Own requisitions
+| –
+| –
+Candidate data privacy. Interviewers see only the candidates assigned to them and only the fields they need; recruiters see the full pipeline; hiring managers see their own requisition's candidates. Background-check and credential data is restricted to HR/recruiter and is confidential. Candidates access only their own application and documents via the candidate portal.
+Data scope. Recruiters/HR work within assigned facilities; hiring managers within their department; the candidate portal exposes self only. Public job listings are anonymous (no login) with a privacy notice.
+Permission model. Fine-grained permissions (requisition.create, requisition.approve, job.publish, candidate.view, pipeline.move, interview.schedule, offer.manage, onboarding.manage, credential.verify, employee.activate). Roles bundle them and may be facility/department-scoped; requisition and offer approvals follow the workflows configured in Company Admin.
+#H2 4. Key Concepts & Entities
+Precise meanings used across the API, data model and UI.
+| Term
+| Meaning
+| Requisition
+| A department's request to fill a position (role, department, headcount, target date).
+| Budgeted headcount
+| The sanctioned number of posts; approvals check requisitions against it.
+| Job posting
+| An approved vacancy published to a careers page / channels for applications.
+| Candidate
+| A person who may be considered for a role; has one candidate record.
+| Application
+| A candidate's submission to a specific job posting.
+| Pipeline stage
+| The stage an application is at (applied → screened → interview → selected → offer → hired).
+| Interview
+| A scheduled evaluation (round, panel, date) with feedback.
+| Feedback / score
+| An interviewer's structured evaluation of a candidate.
+| Offer
+| The formal job offer (role, terms, letter) sent to a selected candidate.
+| Pre-boarding
+| Document and form collection before the joining date.
+| Onboarding record
+| The new-hire record being prepared for activation.
+| Onboarding task
+| A checklist item (IT access, asset issue, orientation) with an owner and due date.
+| Credential verification
+| Checking a clinician's registration/licence/qualification before activation.
+| Background check
+| Verification of prior employment/identity/criminal record, per policy.
+| Activation gate
+| The condition set (mandatory docs + verified credentials) that must pass before activation.
+| Activation / handover
+| Creating the canonical employee in Core HR and issuing a login.
+Candidate-to-employee principle. A candidate is not an employee; on activation the hire becomes exactly one canonical Core HR employee (a returning ex-employee is linked to their prior employee_id, never duplicated). Until activation, the person is a candidate governed by this module and candidate-data rules.
+#H2 5. Feature Area A — Requisition & Approval
+Hiring starts with a controlled request. A department head raises a requisition; HR approves it against budgeted headcount; only then can the job be published.
+Raising a requisition
+A hiring manager specifies: role/designation, department, facility, headcount, employment type, grade, target join date, justification, and (for clinicians) required credentials/skills.
+The requisition references the org-structure masters (designations, grades, departments) from Company Admin.
+Approval
+The requisition routes through the configured approval workflow (shared engine, Module 7) — typically HR and/or finance.
+Approval checks the request against budgeted/sanctioned headcount for that role/department: an over-budget requisition is flagged and needs explicit approval.
+Approved requisitions can be published as a job posting (Section 6); rejected ones stop with a reason.
+Linking to the posting
+An approved requisition becomes the basis for one or more job postings and tracks fulfilment (how many of the headcount are hired).
+A requisition stays open until its headcount is filled or it is closed.
+States
+Draft → Submitted → Under review → Approved / Rejected → Open (published) → Filled / Closed.
+Rules
+A job cannot be published from an unapproved requisition.
+Approval checks budgeted headcount; over-budget needs a documented override.
+Hiring against a requisition cannot exceed its approved headcount without re-approval.
+The approval route and any budget rules are configured in Company Admin; this module runs them and records the decision.
+#H2 6. Feature Area B — Job Posting & Applicant Tracking (ATS)
+Approved vacancies are published and candidates are tracked through a pipeline. The funnel narrows at each stage — the applicant-tracking system makes that visible and keeps every candidate's history in one place.
+Job posting
+An approved requisition is published to a careers page and/or channels; applications are captured against the posting.
+Postings have a visibility (internal/public), closing date and status.
+Pipeline (ATS)
+A pipeline board moves applications through configured stages: applied → screened → interview → selected → offer → hired (reject/withdraw at any point, with a reason).
+Each candidate has a profile: resume, application history, interview feedback and documents (permissioned).
+Ratings, notes and stage history support collaborative, fair review.
+Duplicate applicants are matched/merged; a former employee is flagged for rehire.
+Measurement
+Conversion between stages, time-in-stage and source effectiveness are tracked, so HR sees where candidates drop off and which channels work (Section 19).
+Rule. Only an approved vacancy is published; applications follow valid stage transitions (no skipping required stages); candidate data is captured under consent (Section 17). Funnel figures above are illustrative.
+#H2 7. Feature Area C — Interviews & Selection
+Selection is collaborative and structured, so decisions are fair and documented. Panels are scheduled, feedback is captured on a consistent form, and the hire decision is traceable.
+Scheduling
+Recruiter/hiring manager schedules interview rounds (e.g. screening, technical/clinical, panel, HR) with one or more interviewers.
+Candidate and interviewers are notified (via the shared notification service); the candidate can confirm/propose a slot where enabled.
+Supports in-person and online (meeting link) interviews.
+Structured feedback
+Each interviewer records feedback and scores against configured criteria (e.g. clinical competence, communication, culture fit) and a recommendation (proceed/hold/reject).
+Interviewers see only their assigned candidate and their own feedback until the recruiter consolidates (to reduce bias).
+Feedback is retained with the application for audit and fairness.
+Selection decision
+The recruiter/hiring manager reviews consolidated feedback and makes the decision; the application moves to Selected (toward offer) or is rejected with a reason.
+Decisions are recorded with who decided and when.
+Collaboration
+Notes, ratings and a shared view of the candidate help the panel align; interview history stays on the application.
+Rules
+Only assigned interviewers can submit feedback for a candidate; an interviewer cannot see others' scores prematurely (configurable).
+A hire decision requires the configured feedback to be complete (per policy).
+Interview outcomes and the selection decision are audited.
+Candidate data seen by interviewers is limited to what the evaluation needs (Section 17).
+#H2 8. Feature Area D — Offer & Digital Onboarding
+Once a candidate accepts, onboarding runs digitally: documents and forms are collected before day one, credentials are verified, tasks are completed, and only when the activation gate passes is the person created as a Core HR employee.
+Offer
+The offer letter is generated from a document template (Company Admin), sent to the candidate, and tracked to acceptance; a decline closes or reopens the application.
+Pre-boarding
+The candidate uploads documents and fills forms via the portal before the join date; mandatory items are flagged.
+Onboarding tasks
+Tasks for HR, IT and admin (employee-code issue, system access, asset issue, orientation, department induction) are assigned with owners and due dates and tracked to completion.
+The activation gate & auto-provisioning
+Activation is allowed only when all mandatory documents are present and, for clinicians, mandatory credentials are Verified.
+On activation, the system creates one canonical Core HR employee with a self-service login, carries verified credentials across, links a rehire to the prior identity, and marks onboarding complete — then the operational modules pick the person up.
+Rule. Onboarding starts only after offer acceptance; activation is blocked until the gate passes; activation creates exactly one Core HR identity.
+#H2 9. Feature Area E — Credential & Licence Verification
+This is the hospital-critical function: a clinician cannot be activated, rostered to clinical duty, or paid clinical allowances until their credentials are verified. Verification is a hard gate on activation, not a formality.
+What is verified (for clinical hires)
+Registration / licence — medical or nursing council registration number and validity.
+Qualifications — degrees/diplomas and the issuing institution.
+Specialty certifications and mandatory training (e.g. BLS/ACLS) as required by the role.
+Background checks — identity, prior employment, and any criminal/record check per policy.
+Verification workflow
+The candidate uploads credentials during pre-boarding (or they are collected earlier).
+HR/recruiter verifies each against the issuing body or evidence; status becomes Verified, Pending, or Rejected (with reason).
+Verified clinical credentials, with their issue/expiry dates, are recorded so they carry into the employee's record and Compliance (Module ongoing credential-expiry tracking).
+The activation gate
+A clinical hire's activation is blocked until mandatory registration/licence is Verified.
+An unverified or rejected mandatory credential prevents activation; the person cannot be created as an active clinical employee.
+Non-clinical hires have their own required documents but not clinical-licence gating.
+Handover of credentials
+On activation, verified credentials (with expiry dates) are written to the new Core HR employee record and surfaced to Compliance, so ongoing expiry tracking continues seamlessly.
+Rules
+No clinical activation without Verified mandatory credentials — enforced server-side, not just in the UI.
+Verification status and evidence are recorded and audited.
+Credential/background data is confidential and access-restricted (Section 17).
+Credentials verified here become the starting point of the employee's ongoing compliance record.
+#H2 10. End-to-End Scenarios & User Stories
+The full set of recruitment and onboarding scenarios, each with actor, steps, outcome and edge cases.
+S1 — Raise & approve a requisition. Actor: Hiring manager → HR. Raises a requisition for 2 ICU nurses; HR approves against budgeted headcount. Outcome: approved requisition ready to post. Edge: over budgeted headcount → flagged, needs documented override.
+S2 — Publish job & receive applications. Actor: Recruiter / Candidates. Publishes the approved vacancy to the careers page; candidates apply. Outcome: applications captured against the posting; recruiter inbox fills. Edge: attempt to publish an unapproved requisition → blocked.
+S3 — Screen & move pipeline. Actor: Recruiter. Screens applications, moves candidates applied → screened → interview. Outcome: pipeline reflects stages; rejected candidates closed with reason. Edge: duplicate application by the same candidate → merged/flagged.
+S4 — Schedule interview & record feedback. Actor: Recruiter + Interviewers. Schedules a panel; interviewers submit structured feedback. Outcome: consolidated scores; decision to select or reject. Edge: interviewer no-show → reschedule; missing feedback blocks decision per policy.
+S5 — Generate offer & acceptance. Actor: Recruiter + Candidate. Generates an offer letter from a template (Company Admin), sends it; candidate accepts. Outcome: offer accepted; onboarding starts. Edge: candidate declines/renegotiates → revised offer or close.
+S6 — Digital pre-boarding. Actor: Candidate. Uploads documents and fills forms via the candidate portal before day one. Outcome: documents collected and queued for verification. Edge: missing mandatory document → activation later blocked until provided.
+S7 — Credential verification gating (clinician). Actor: HR. Verifies the nurse's council registration and licence. Outcome: credentials Verified; activation gate opens. Edge: licence unverifiable/expired → activation blocked; cannot be rostered to clinical duty.
+S8 — Activate employee (handover to Core HR). Actor: HR. Completes onboarding tasks; activates. Outcome: a single canonical Core HR employee is created with a login; verified credentials carry over; downstream modules can now pick the person up. Edge: incomplete mandatory tasks/docs → activation blocked listing what's missing.
+S9 — Rejected / withdrawn candidate. Actor: Recruiter / Candidate. A candidate is rejected or withdraws. Outcome: application closed with reason/consent; data retained per policy. Edge: erasure request → handled under retention rules (Section 17).
+S10 — Duplicate candidate. Actor: System. The same person applies again or already exists. Outcome: candidate records are matched/merged; no duplicate pipeline. Edge: a former employee applies → flagged for rehire (links to prior employee_id).
+S11 — Internal transfer / rehire. Actor: HR. Hiring an internal mover or returning ex-employee. Outcome: on activation it links to the existing Core HR identity (rehire = new spell), not a new one. Edge: duplicate-identity guard in Core HR catches a re-create attempt.
+S12 — Onboarding task orchestration. Actor: HR/IT/Admin. Tasks (system access, asset issue, orientation, department induction) are assigned with owners and due dates. Outcome: progress tracked to completion; activation depends on mandatory ones. Edge: overdue task → reminder/escalation.
+#H2 11. Data Model (MongoDB)
+This module owns the recruitment collections. On activation it produces a Core HR employees record; candidate data is kept separate until then and governed by retention rules.
+| Collection
+| Purpose
+| Key fields
+| requisitions
+| Position requests
+| title, department_id, designation_id, grade_id, facility_id, headcount, target_date, requested_by, status, approvals[]
+| job_postings
+| Published vacancies
+| requisition_id, title, description, location, type, channels[], published_at, closing_at, visibility, status
+| candidates
+| Candidate records
+| name, email, phone, resume_file_id, source, consent_version, prior_employee_id?
+| applications
+| Candidate × job
+| candidate_id, job_id, stage, source, submitted_at, status
+| interviews
+| Scheduled evaluations
+| application_id, round, interviewer_ids[], scheduled_at, mode, feedback[], outcome
+| offers
+| Formal offers
+| application_id, role, terms, letter_ref, status (sent/accepted/declined), sent_at
+| onboarding_records
+| New-hire prep
+| candidate_ref, employee_code?, details, status, activation_gate
+| onboarding_tasks
+| Checklist items
+| onboarding_id, name, owner, due_date, mandatory, status
+| credential_verifications
+| Credential checks
+| onboarding_id, type, issuing_body, number, issue/expiry_date, verification_status, evidence_ref
+application document (shape)
+Relationships. Requisitions reference org masters (department/designation/grade) from Company Admin; applications link candidate×job; onboarding references the selected candidate; on activation an onboarding_record becomes a Core HR employees record (carrying verified credentials), with candidate.prior_employee_id linking a rehire.
+Indexing
+applications: (job_id + stage) for the pipeline board; (candidate_id) for duplicate detection; status.
+candidates: email/phone + a fuzzy match for de-duplication; requisitions: (department_id + status).
+credential_verifications: (onboarding_id + status); onboarding_tasks: (onboarding_id + status + due_date).
+Integrity. Activation creates the Core HR employee + login transactionally and marks the onboarding complete; duplicate candidates are matched/merged, and a rehire links to the prior employee_id (never a second identity); candidate data has a retention policy and supports erasure where required (Section 17).
+#H2 12. API Specification
+REST under /api/v1. Internal recruiter APIs are JWT + RBAC; the public job portal has its own unauthenticated, rate-limited endpoints kept separate. Activation is transactional.
+| Method & path
+| Purpose
+| GET/POST/PATCH /requisitions · POST /requisitions/{id}/submit · /approve
+| Manage & approve requisitions
+| POST /jobs/{id}/publish · PATCH /jobs/{id}/close
+| Publish / close a posting
+| GET /portal/jobs · GET /portal/jobs/{slug} · POST /portal/jobs/{id}/apply
+| Public careers portal
+| GET /applications · PATCH /applications/{id}/stage
+| Pipeline list & move stage
+| POST /applications/{id}/interviews · POST /interviews/{id}/feedback
+| Schedule / record feedback
+| POST /applications/{id}/offer · `POST /offers/{id}/accept
+| decline`
+| POST /onboarding · POST /onboarding/{id}/tasks · PATCH /onboarding-tasks/{id}
+| Onboarding & tasks
+| POST /onboarding/{id}/credentials/verify
+| Verify a credential
+| POST /onboarding/{id}/activate
+| Activate → create Core HR employee
+| GET /recruitment/reports/{key}
+| Funnel, time-to-hire, etc.
+Sample — move pipeline stage
+Sample — activate (handover to Core HR)
+Conventions. Errors (REQUISITION_NOT_APPROVED, OVER_BUDGET, DUPLICATE_CANDIDATE, CREDENTIAL_NOT_VERIFIED, ACTIVATION_BLOCKED, FORBIDDEN). Public portal endpoints are rate-limited and carry a privacy notice. Activation is idempotent; OpenAPI auto-generated by FastAPI.
+#H2 13. Frontend Specification
+Three surfaces: the recruiter web console (React), the candidate portal (public/candidate), and mobile touchpoints for approvals and interviewer feedback.
+Recruiter web console (React)
+| Screen
+| Purpose
+| Requisitions
+| Create/track requisitions; approval status; budget indicator
+| Pipeline board
+| Drag-drop candidates across stages per job; counts per stage
+| Candidate profile
+| Resume, application history, feedback, documents (permissioned)
+| Interview scheduling
+| Book panels, send invites, collect feedback/scores
+| Offer
+| Generate offer from template, send, track acceptance
+| Onboarding dashboard
+| Checklist with owners/due dates; credential-verification status; activation button with gate state
+| Reports
+| Funnel/conversion, time-to-hire, source effectiveness
+Candidate portal (React)
+| Screen
+| Purpose
+| Job listings & detail
+| Browse public openings
+| Apply
+| Submit application + resume with a consent/privacy notice
+| My application
+| Track status; respond to interview slots
+| Pre-boarding
+| Upload documents, fill forms, view onboarding tasks
+Mobile (React Native)
+Hiring managers: approve requisitions/offers on the go.
+Interviewers: view assigned candidate and submit structured feedback.
+Behaviour
+The pipeline board shows stage counts (the funnel) and allows drag-drop with validation (can't skip required stages).
+The onboarding dashboard clearly shows the activation gate: which mandatory docs/credentials are outstanding; the Activate button is disabled with a reason until the gate passes.
+Offer generation previews the merged letter before sending.
+UI states. Loading skeletons, empty, error (retry); stage/status chips; gate-blocked banners; consent prompts on the public portal; upload states.
+Role-based rendering. Interviewers see only assigned candidates; hiring managers their requisitions; recruiters the full pipeline; candidates self only. The API enforces all of it.
+Accessibility & performance. Drag-drop board is keyboard-operable; the public portal is fast, mobile-friendly and privacy-clear; WCAG 2.1 AA; localisation and org timezone.
+#H2 14. Backend Specification (FastAPI)
+FastAPI + Pydantic over MongoDB (Motor). The core is a pipeline state machine, an onboarding orchestrator with an activation gate, and the handover service that creates the Core HR employee.
+Layers
+Routers — internal /requisitions|applications|interviews|offers|onboarding/* and the separate public /portal/*.
+Services — RequisitionService, JobPostingService, PipelineService, InterviewService, OfferService, OnboardingService, TaskEngine, CredentialVerificationService, ActivationService, CandidateDedupService.
+Repositories — per-collection access.
+Schemas — Pydantic models; public-portal schemas are strictly validated and minimal.
+Auth/RBAC — permission + scope on internal APIs; the public portal is unauthenticated, rate-limited and input-hardened.
+Pipeline & workflow
+PipelineService is a state machine for applications (valid transitions only; no skipping required stages).
+Requisition and offer approvals run through the shared approval engine (Company Admin); offer letters render from document templates (Company Admin).
+Onboarding orchestration & activation gate
+OnboardingService + TaskEngine create tasks (IT/HR/admin) with owners/due dates and track completion.
+The activation gate is a computed check: all mandatory documents present and, for clinical hires, mandatory credentials Verified. ActivationService refuses activation (ACTIVATION_BLOCKED) until the gate passes.
+Credential verification & handover
+CredentialVerificationService records verification status/evidence and feeds the gate.
+On activation, ActivationService creates the Core HR employee (via Core HR's API/service) and a login transactionally, carries verified credentials, links a rehire to the prior employee_id, and marks onboarding complete — then emits employee.activated.
+Candidate de-duplication
+CandidateDedupService matches on identity (email/phone/fuzzy name) to prevent duplicate candidates and to flag a former employee for rehire.
+Integrity & privacy. Activation is idempotent and transactional; candidate data is retained/erased per policy; public-portal inputs are sanitised and rate-limited.
+Events emitted. requisition.approved, job.published, application.received, application.stage.changed, interview.scheduled, offer.sent, offer.accepted, candidate.hired, credential.verified, employee.activated (consumers in Section 15).
+#H2 15. Inter-Module Integration
+Recruitment runs on central configuration and, at the end of the journey, creates the employee. It reads workflows, templates and masters from Company Admin, tracks candidates, and on activation writes a new employee to Core HR and verified credentials to Compliance.
+Data & events exchanged
+| Direction
+| Module
+| Exchanged
+| Input
+| Company Admin
+| requisition/offer workflows, offer/document templates, departments/designations/grades, roles
+| Input
+| Candidates
+| applications, resumes, uploaded documents and credentials (via portal)
+| Output
+| Core HR (Module 1)
+| on activation, creates one canonical employee + login (employee.activated)
+| Output
+| Compliance / Core HR credentials
+| verified credentials with expiry dates, for ongoing tracking
+| Shared
+| Notification service
+| invites, offers, onboarding messages (via Company Admin's service)
+Contract. Recruitment owns the hiring journey until activation; Core HR owns the employee from activation. The handover creates exactly one Core HR identity (a rehire links to the prior one) and carries verified credentials forward. Approvals and templates come from Company Admin; nothing is hard-coded.
+#H2 16. Business Rules & Validations
+Authoritative rules the backend enforces, numbered for reference from tests (Section 21).
+Approved requisition to publish. A job can only be published from an approved requisition.
+Budgeted headcount. Approval checks the requisition against sanctioned headcount; over-budget needs a documented override; hires cannot exceed approved headcount without re-approval.
+Pipeline integrity. Applications follow valid stage transitions; required stages cannot be skipped.
+Candidate consent & retention. Applications capture consent; candidate personal data is retained/erased per policy.
+No duplicate candidate. The same person is matched/merged into one candidate record; a former employee is flagged for rehire, not re-created.
+Feedback gate for decision. The hire decision requires the configured interview feedback to be complete (per policy).
+Offer before onboarding. Onboarding starts only after offer acceptance.
+Activation gate. Activation requires all mandatory documents and, for clinical hires, Verified mandatory credentials; otherwise ACTIVATION_BLOCKED.
+Clinical credential gate. A clinical hire cannot be activated or rostered to clinical duty until registration/licence is Verified (enforced server-side).
+One canonical employee on hire. Activation creates exactly one Core HR identity; a rehire links to the prior employee_id; no duplicate.
+Credential handover. Verified credentials (with expiry) are written to the Core HR record and surfaced to Compliance on activation.
+Public-portal safety. Public endpoints are rate-limited, input-validated and carry a privacy notice; only approved jobs are visible.
+Interviewer scope. An interviewer accesses only assigned candidates and submits only their own feedback.
+Workflows & templates from Company Admin. Requisition/offer routes and offer/document templates are configured centrally; this module runs them.
+Audit. Requisition approval, stage changes, interview decisions, offers, verifications and activation are audited with actor and before/after.
+#H2 17. Security, Privacy & Audit
+This module handles candidate personal data (people who are not yet, and may never be, employees) plus background-check and credential data, so privacy and consent are central.
+Candidate data protection & consent
+Applications capture consent (what data is held, why, and for how long), with a privacy notice on the public portal.
+Candidate data is minimised to what hiring needs; access is role-scoped (interviewers see only assigned candidates and only needed fields).
+Retention & erasure — candidate data is kept only for the policy-defined period after a decision; erasure requests are honoured where law requires (GDPR / DPDP-style rights).
+Confidential checks
+Background-check results and credential/licence data are restricted to HR/recruiter, stored privately, and never exposed to interviewers or the public.
+Evidence documents live in private storage with signed-URL access.
+Access control & scope
+Backend-enforced RBAC + data scope on internal APIs; the public portal is unauthenticated but hardened.
+Candidates access only their own application and documents.
+Public job portal security
+Rate limiting and input validation against abuse/scraping; only approved jobs are listed; no internal data is exposed; a clear privacy/consent notice.
+Audit trail
+Requisition approvals, pipeline moves, interview decisions, offers, credential verifications, data exports and activation are audited (via the shared audit service) with actor, timestamp and before/after — important for fair-hiring and accreditation evidence.
+Privacy & compliance. Aligns with data-protection law for candidate/health-adjacent data; credential verification supports clinical-governance and accreditation (NABH/JCI) requirements. Logging: no candidate PII, background-check content or credential numbers in application logs.
+#H2 18. Notifications & Events
+This module raises recruitment events for other modules and notifications to candidates, recruiters, managers and interviewers via the shared notification service.
+Events (for other modules)
+| Event
+| Raised when
+| Main consumers
+| requisition.approved
+| A requisition is approved
+| Reports, Audit
+| candidate.hired
+| A candidate is selected/offer accepted
+| Onboarding, Reports
+| credential.verified
+| A credential passes verification
+| Activation gate, Compliance
+| employee.activated
+| Onboarding completes, employee created
+| Core HR (owns the record), Payroll, Attendance, Shifts
+| application.received
+| A candidate applies
+| Recruiter inbox
+User notifications
+| Notification
+| Recipients
+| Channels
+| Requisition needs approval
+| Approver (HR/finance)
+| In-app, email
+| Application received
+| Recruiter
+| In-app
+| Interview invite / reschedule
+| Candidate + interviewers
+| Email, in-app
+| Feedback pending
+| Interviewer
+| In-app, email
+| Offer sent / reminder
+| Candidate
+| Email
+| Offer accepted
+| Recruiter, hiring manager
+| In-app
+| Pre-boarding tasks / missing docs
+| Candidate
+| Email, in-app
+| Onboarding task assigned / overdue
+| Task owner (IT/HR/admin)
+| In-app, email
+| Activation complete / blocked
+| HR
+| In-app
+Delivery. Notifications dispatch asynchronously through the shared service (template + channel + locale, dedupe, retry). Candidate-facing messages use email primarily; internal ones use in-app/email. employee.activated is the key hand-off event that lets Core HR and the operational modules pick up the new employee. Templates are configured in Company Administration.
+#H2 19. Reports & Exports
+Recruitment analytics help HR fill posts faster and prove fair, compliant hiring. All respect role scope; exports are audited; candidate PII is masked where not needed.
+| Report
+| Content
+| Key filters
+| Open requisitions
+| Positions open, headcount vs filled, ageing
+| department, facility, status
+| Pipeline / funnel
+| Candidates by stage and conversion between stages
+| job, period
+| Time-to-hire
+| Days from requisition/posting to activation
+| department, role, period
+| Source effectiveness
+| Applications and hires by source/channel
+| source, period
+| Interview feedback
+| Scores and outcomes per role/panel
+| job, interviewer
+| Offer acceptance rate
+| Offers sent vs accepted/declined
+| period, role
+| Onboarding status
+| New hires by onboarding/activation stage
+| facility, status
+| Credential-verification status
+| Clinical hires with verified/pending/blocked credentials
+| facility, status
+| Rejection / withdrawal reasons
+| Why candidates dropped out
+| stage, reason
+Behaviour. Interactive filters and drill-down to a requisition/application; the funnel highlights the biggest drop-offs; exports to Excel/PDF/CSV with PII masked unless the viewer is permitted. Time-to-hire, funnel and source effectiveness feed the HR/leadership dashboards (owned by the Reports module, sourced here). The credential-verification report ties into clinical-governance evidence.
+#H2 20. Edge Cases & Error Handling
+Expected behaviour for the tricky recruitment/onboarding cases.
+| Case
+| Expected handling
+| Duplicate candidate / application
+| Matched/merged into one record; no duplicate pipeline (DUPLICATE_CANDIDATE)
+| Requisition over budgeted headcount
+| Flagged (OVER_BUDGET); needs documented override to approve
+| Publish from unapproved requisition
+| Blocked (REQUISITION_NOT_APPROVED)
+| Offer declined / renegotiation
+| Record decline; revise and resend, or close the application
+| Candidate withdraws
+| Close with reason; retain/erase per consent and policy
+| Credential verification fails / still pending at join
+| Activation blocked (CREDENTIAL_NOT_VERIFIED); cannot be clinically rostered
+| Activation with incomplete onboarding
+| Blocked (ACTIVATION_BLOCKED); lists missing mandatory docs/tasks
+| Rehire of ex-employee
+| Links to prior employee_id (new spell); duplicate-identity guard in Core HR prevents a second identity
+| Internal transfer hire
+| Creates no new identity; updates the existing employee via Core HR
+| Data retention / erasure request
+| Candidate data erased/anonymised per policy where law requires
+| Interview no-show (candidate or interviewer)
+| Reschedule; missing feedback blocks the decision per policy
+| Public-portal abuse / scraping
+| Rate-limited and validated; only approved jobs exposed
+| Concurrent stage edits
+| Optimistic concurrency; one consistent pipeline state
+| Core HR create fails during activation
+| Transaction rolls back; onboarding stays pre-activation; safe to retry (idempotent)
+Principle. Protect candidate data, hire exactly one identity, and never activate a clinician who isn't verified. When the gate can't pass (missing docs, unverified licence, over budget), block with a clear reason — don't create a half-formed or non-compliant employee.
+#H2 21. Acceptance Criteria & Test Scenarios
+Given/When/Then checks per feature area, mapped to the business rules (Section 16). The credential gate and the one-canonical-employee handover are the highest-priority tests.
+Requisition & posting
+Given an unapproved requisition, when publishing a job, then it is blocked (Rule 1).
+Given a requisition over budgeted headcount, when approving, then it is flagged and needs an override (Rule 2).
+Pipeline & interviews
+Given an application, when moving it, then only valid stage transitions are allowed (Rule 3).
+Given incomplete interview feedback, when deciding, then the decision is blocked per policy (Rule 6).
+Given an interviewer, when they open an unassigned candidate, then access is denied (Rule 13).
+Offer & onboarding
+Given an accepted offer, when onboarding is created, then tasks are assigned; onboarding cannot start before acceptance (Rule 7).
+Given incomplete mandatory docs/tasks, when activating, then ACTIVATION_BLOCKED listing what's missing (Rule 8).
+Credential gate (clinical)
+Given a clinical hire with an unverified licence, when activation is attempted, then it is blocked and the person cannot be clinically rostered (Rule 9).
+Given verified credentials, when activation succeeds, then they are written to the Core HR record and surfaced to Compliance (Rule 11).
+Handover (one canonical employee)
+Given a successful activation, when it completes, then exactly one Core HR employee + login is created (Rule 10).
+Given a returning ex-employee, when activated, then it links to the prior employee_id — no duplicate (Rule 5, 10).
+Privacy & public portal
+Given a candidate, when they apply, then consent is captured and a privacy notice shown (Rule 4, 12).
+Given the public portal, when hit at high rate, then it is rate-limited and only approved jobs are exposed (Rule 12).
+QA coverage. Requisition budget checks, pipeline transitions, feedback-gated decisions, offer-before-onboarding, activation gate, clinical credential gate, one-canonical-employee + rehire linking, candidate consent/retention/erasure, public-portal hardening, and permission/negative tests. No critical/high defects open at sign-off.
+#H2 22. Assumptions & Open Questions (Confirm)
+Items HR/recruitment must confirm before policy-dependent logic is implemented. The pipeline, onboarding and handover services, APIs and UI can be built in parallel against configurable rules.
+Brochure vs full ATS — the brief mentions a “recruitment brochure”; confirm whether a full applicant-tracking module is wanted or a simpler careers page.
+Job channels & careers portal — public vs internal portal, branding/domain, and any external job-board integrations.
+Pipeline stages — the exact stages and any role-specific variations.
+Interview rounds & feedback — rounds per role, the scoring criteria, and whether feedback is blind until consolidation.
+Requisition & offer approval — the approval routes (via Company Admin) and budgeted-headcount rules.
+Mandatory onboarding documents — the required document set per employment type and which gate activation.
+Credential sources & verification method — which registrations/licences, how they are verified (portal/manual), and background-check scope/provider.
+Activation conditions — the exact gate (docs + credentials + tasks) and who may activate.
+Candidate data retention — how long candidate data is kept after a decision, and erasure handling.
+Consent wording — the privacy/consent notice for applications.
+Rehire policy — how prior records/tenure are treated when a former employee is re-hired (with Core HR).
+This is Module 8 of the series. Same 22-section structure as Modules 1–7. It runs the hiring journey and, on activation, creates one canonical employee in Core HR with verified credentials. Send the next module to continue.
+","complete":true},"frame":{"slug":"773c8447-23f2-475a-8848-ed9160a55e16","url":"https://claude.ai/artifact/FiyvceEMbMzMv61BqarWN9","artifactUrl":"https://claude.ai/artifact/FiyvceEMbMzMv61BqarWN9"}}
+This doc takes suggestions. Rewording what is already here ("tighten", "improve", "review", "clean up", "this is clunky") → lay the changes in the doc as suggestions: guide( items = ["topic.index", "topic.suggestions"] ) first. Small fixes met on the way (a typo) go in as suggestions with them. The same when asked to suggest, propose or mark up, when the person wants to look before it goes in, and for a question that invites changes ("Any suggestions?", "What would you change?"): suggestions in the doc on this reply, not a list in chat and not comments. An ask for only an exact fix (a typo, a stated fact), new content, a delete or a move → save the edit as usual; the same in a doc you made in this chat, for a rewrite of the whole doc, when told to edit directly, and on an unattended run. While the person is in Suggesting mode, lay it as a suggestion. The person tells you in chat to go ahead with suggestions you laid on an earlier reply ("go ahead", "do the second one") → accept the ones they mean (topic.suggestions), rather than write the change again. Any other question about the doc → answer in chat.

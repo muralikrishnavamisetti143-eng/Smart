@@ -1,0 +1,715 @@
+{"verdict":"allow","rev":23,"data":{"rev":23,"xml":"
+#H1 Payroll Management — Module Specification (Hospital HRMS)
+As of  · Prepared by
+Module 2 of the Hospital HRMS. Complete developer-grade specification — salary structures, statutory deductions, payslips and payroll runs — covering all scenarios, frontend and backend, data model, APIs and inter-module links. Payroll turns Core HR, attendance, shift and leave data into accurate, compliant, auditable pay.
+#H2 1. Module Overview & Purpose
+Payroll Management turns verified workforce data into accurate, compliant, auditable pay. It takes each employee's salary structure, their attendance, shift and leave data, and any loans, reimbursements or arrears, and produces net pay, payslips, a bank file and statutory registers — every cycle, with a full audit trail.
+What it owns
+Salary structures & components — configurable earnings and deductions, including hospital-specific pay (night, on-call, shift differential, risk allowance).
+The payroll run — the controlled, maker-checker workflow that computes, reviews, approves and locks a pay period.
+Statutory deductions — PF, ESI, Professional Tax, TDS/income tax and similar, parameterised per jurisdiction.
+Payslips & tax statements — generated PDFs delivered to the employee app/portal.
+Loans, advances, reimbursements and arrears, and full-and-final settlement.
+Where its inputs come from. Identity, grade/band, employment type and bank refs from Core HR (Module 1); payable days, overtime and LOP from Attendance; shift/night/on-call allowances from Shifts; paid/unpaid days from Leave. Payroll never re-keys these — it reads them by employee_id and reacts to their events.
+Why accuracy matters. Payroll is where errors cost the most — in money, trust and compliance. The module is built to be deterministic and auditable: decimal money maths, a fixed component-evaluation order, locked periods after approval, maker-checker approval, and arrears handled by auditable reversal rather than silent edits.
+Design rule. Nothing policy-dependent is assumed. Statutory rates, salary components, proration and rounding are configured (in Company Administration / statutory configs), never hard-coded, so the same engine serves any jurisdiction the client operates in.
+Audience. Backend and frontend developers, QA, payroll/finance owner. Specifies behaviour, data, APIs, UI, inter-module links and tests in enough detail to implement and verify.
+#H2 2. Scope & Objectives
+Payroll owns everything that computes pay from the inputs other modules provide. It does not own the inputs themselves (attendance, leave, grade) — it consumes them.
+In scope
+| #
+| Feature area
+| Covers
+| A
+| Salary structure & components
+| Configurable earnings/deductions, calculation methods, hospital pay, effective dating
+| B
+| Payroll run
+| Lock → compute → review → approve → lock → outputs → disburse, with maker-checker
+| C
+| Statutory deductions
+| PF, ESI, PT, TDS, LWF — parameterised; registers and returns
+| D
+| Payslips
+| PDF generation, breakup, delivery, tax statements, access control
+| E
+| Loans, advances, reimbursements, arrears, F&F
+| EMI recovery, payouts, retro arrears, exit settlement with leave encashment
+Out of scope (owned elsewhere, consumed here)
+Employee identity, grade, employment type, bank refs → Core HR (Module 1).
+Payable days, overtime, LOP → Attendance; shift/night/on-call hours → Shifts; paid/unpaid leave → Leave.
+Allowance-rule configuration and reimbursement submission/approval → Allowance/Reimbursement modules (Payroll executes the payout).
+General ledger / accounting → external Accounting system (Payroll exports cost entries).
+Objectives
+Produce accurate net pay every cycle from a deterministic, auditable calculation.
+Stay continuously compliant — correct statutory deductions, registers and returns, configurable per jurisdiction.
+Make every run controlled and reversible-by-audit: maker-checker, locked periods, arrears by reversal.
+Deliver payslips and tax statements to employees and bank files to finance with one approved run.
+Reflect hospital reality — night, on-call, shift-differential and overtime pay flow automatically from attendance and shifts.
+#H2 3. Roles & Permissions
+Payroll is highly sensitive, so it uses strict maker-checker separation: the person who runs payroll cannot also approve it. Every action is backend-authorised and audited.
+| Action
+| Super Admin
+| Payroll Officer (Maker)
+| Finance Approver (Checker)
+| HR Manager
+| Employee
+| Define / edit salary structure & components
+| ✓
+| ✓
+| View
+| View
+| –
+| Assign salary to employee
+| ✓
+| ✓
+| View
+| ✓
+| –
+| Configure statutory rules
+| ✓
+| ✓
+| View
+| –
+| –
+| Create / compute payroll run
+| ✓
+| ✓
+| –
+| –
+| –
+| Review exceptions
+| ✓
+| ✓
+| ✓
+| View
+| –
+| Approve / lock run
+| ✓
+| – (maker cannot approve own)
+| ✓
+| –
+| –
+| Generate payslips & bank file
+| ✓
+| ✓ (after approval)
+| ✓
+| –
+| –
+| Mark disbursed / upload UTR
+| ✓
+| –
+| ✓
+| –
+| –
+| Manage loans / advances
+| ✓
+| ✓
+| Approve
+| –
+| Request
+| Approve reimbursement payout
+| ✓
+| –
+| ✓
+| –
+| –
+| View own payslip & tax statement
+| –
+| –
+| –
+| –
+| ✓ (self)
+| View payroll reports
+| All
+| Payroll scope
+| Payroll scope
+| Cost summary
+| –
+| View audit log
+| ✓
+| –
+| ✓
+| –
+| –
+Maker-checker. Compute and approve are separate permissions held by different people; the system blocks self-approval. A run cannot be locked or disbursed without the Checker's approval.
+Data scope. Payroll/Finance roles see payroll across their assigned facilities; employees see only their own payslips and tax statements; HR sees cost summaries, not individual sensitive breakdowns unless permitted. Sensitive values (bank account, salary breakup of others) are masked and never returned in list APIs.
+Permission model. Fine-grained permissions (payroll.structure.manage, payroll.run.compute, payroll.run.approve, payroll.disburse, payroll.statutory.manage, payslip.view.self, loan.manage). Roles bundle them and may be scoped to facilities; the Maker and Checker permissions are mutually exclusive on a single run.
+#H2 4. Key Concepts & Entities
+Precise meanings used across the API, data model and UI.
+| Term
+| Meaning
+| Salary component
+| A single earning or deduction line (Basic, HRA, PF) with a calculation method and order.
+| Earning / Deduction
+| Component type: earnings add to gross; deductions subtract to reach net.
+| Calculation method
+| How a component's amount is derived: fixed amount, percentage of another component, or formula.
+| Salary structure
+| An ordered set of components assigned to a grade/facility or an individual, effective-dated.
+| CTC
+| Cost to company — the total annual package; not the same as take-home.
+| Gross pay
+| Sum of earnings for the period before deductions.
+| Net pay
+| Gross minus all deductions — the amount disbursed. net = gross − deductions.
+| Payroll period
+| The pay cycle being processed (e.g. a calendar month), with a defined cut-off.
+| Payroll run
+| One controlled execution of payroll for a period: compute → approve → lock → outputs.
+| Payslip
+| The per-employee statement of earnings, deductions, gross and net for a period.
+| Payroll line item
+| One component's computed value for one employee in one run (the audit granularity).
+| LOP
+| Loss of pay — deduction for unpaid absence, derived from attendance/leave.
+| Payable days
+| Days the employee is paid for in the period (present + paid leave + holidays − LOP).
+| Arrears
+| Retrospective pay adjustment (e.g. back-dated increment) added in a later run.
+| Statutory
+| Legally mandated contributions/taxes — PF, ESI, Professional Tax, TDS/income tax, LWF.
+| Bank file
+| The disbursement file (e.g. NEFT/ACH format) listing net pay per employee for the bank.
+| F&F (Full-and-Final)
+| The exit settlement: dues, recoveries and leave encashment on separation.
+Money rule. All amounts are stored and computed as decimal (never float), with a configured rounding policy applied consistently so gross − deductions = net always holds.
+#H2 5. Feature Area A — Salary Structure & Components
+Structures and components are the configurable rulebook the engine runs. They are defined once and reused, with effective dating so a change applies from a date without rewriting history.
+Component types & methods
+| Property
+| Options
+| Type
+| Earning or Deduction
+| Calculation method
+| Fixed amount · Percentage of another component (e.g. HRA = 40% of Basic) · Formula (expression over other components/inputs)
+| Basis
+| Full-period or attendance-prorated (payable days)
+| Taxability / statutory flags
+| Taxable, PF-applicable, ESI-applicable, etc.
+| Order
+| Evaluation sequence (components can depend only on earlier ones)
+Standard components. Basic, HRA, DA, conveyance, medical, special allowance (earnings); PF, ESI, Professional Tax, TDS, loan EMI (deductions). Exact set is configured per client.
+Hospital-specific pay (key for this domain)
+Night-shift allowance — from night hours in the roster/attendance.
+On-call / standby allowance — from on-call duty scheduled in Shifts.
+Shift differential — extra for evening/weekend/less-desirable shifts.
+Overtime — from approved overtime hours × configured rate.
+Risk / duty allowance — for designated clinical roles.
+Locum / visiting-consultant fee — per-session/engagement payout.
+These are components whose inputs come from Attendance and Shifts (Section 15); the engine just applies the configured rate.
+Structures
+A structure is an ordered component set assigned by grade/facility (default) or overridden per employee.
+Effective dating — each structure/component version has a valid-from date; a change creates a new version and does not alter past runs.
+Assignment is held in employee_salary (the employee's current structure + any individual overrides + CTC/band).
+Validation
+A percentage/formula component may reference only components earlier in the order (no cycles).
+Mandatory components per structure (e.g. Basic) must exist.
+Statutory flags must be consistent (a component marked PF-applicable must be an earning).
+Effective-from cannot predate an already-locked run for that employee.
+#H2 6. Feature Area B — Payroll Run
+The payroll run is the controlled workflow that turns inputs into pay. It is a state machine with maker-checker approval; nothing is generated or paid until the run is approved and locked.
+Run stages
+| Stage
+| Action
+| Control
+| Create
+| Lock the attendance/leave input snapshot for the period
+| maker; one run per period/scope
+| Compute
+| Evaluate components, statutory, loans, arrears into line items and draft payslips
+| maker; background job
+| Review
+| Resolve blocking exceptions (missing bank, negative net, missing rates)
+| maker; cannot proceed until clear
+| Approve
+| Checker reviews totals and approves
+| checker, not the maker
+| Lock
+| Run becomes immutable
+| system
+| Outputs
+| Generate payslips, bank file, statutory registers
+| from the locked run
+| Disburse
+| Pay and attach UTR/reference; mark disbursed
+| finance
+Exceptions send the run back to fix-and-recompute; corrections after lock are made as a new run, never by editing the locked one.
+#H2 7. Feature Area C — Statutory Deductions & Compliance
+Statutory deductions are legally mandated and jurisdiction-specific, so they are parameterised configuration, never hard-coded rates. The engine reads the active statutory config for the period and applies it.
+Statutory items (India context shown; configurable)
+| Item
+| Nature
+| Configurable parameters
+| Provident Fund (PF)
+| Employee + employer contribution on PF-applicable wages
+| rate %, wage ceiling, applicability
+| ESI
+| Employee + employer on gross below a threshold
+| rate %, wage threshold
+| Professional Tax (PT)
+| State slab on gross
+| slab table per state
+| TDS / income tax
+| Tax on taxable income, regime-based
+| slabs, exemptions, regime, declarations
+| Labour Welfare Fund (LWF)
+| Periodic fixed contribution
+| amount, frequency, state
+How it works
+A statutory_config holds effective-dated rules (rates, ceilings, slabs) per jurisdiction; the run uses the config valid for the pay period.
+Each statutory deduction is a component flagged accordingly; applicability is decided per employee (e.g. ESI only below the wage threshold).
+TDS uses the employee's taxable earnings year-to-date, declared investments and the chosen tax regime; it can be projected annually and deducted monthly.
+Employer contributions (PF/ESI employer share) are computed for cost and registers even though they are not employee deductions.
+Registers & returns
+Generates PF, ESI, PT and TDS registers per period, plus the data for statutory return filing and Form 16 / annual tax statements.
+All statutory outputs are produced from the locked run, so they reconcile exactly with payslips.
+Rules
+No statutory rate is assumed in code — all come from statutory_config and must be confirmed by Finance before a period is run.
+A change to statutory config is effective-dated and never alters a locked period.
+Applicability and thresholds are re-evaluated each period per employee.
+#H2 8. Feature Area D — Payslips & Tax Statements
+Payslips are generated from the locked run, so they always reconcile with the registers and bank file. Each employee can see only their own.
+Payslip content
+Header: hospital/facility, employee name & code, designation, department, period, PAN/PF/ESI ids, bank account (masked), payable/LOP days.
+Earnings: each earning component with amount; gross total.
+Deductions: each deduction (PF, ESI, PT, TDS, loan EMI) with amount; total deductions.
+Net pay: in figures and words.
+Employer contributions and YTD figures (optional, configurable).
+Generation & delivery
+On run lock, a background job renders a private PDF per employee from the payslip data and a configured template.
+The PDF is stored in private object storage; the payslip record references it.
+The employee is notified (app push + email) that the payslip is available; they download via a short-lived signed URL from the ESS/mobile app.
+Re-generation is only possible by re-running (a correction run supersedes; the old payslip is retained and marked superseded).
+Tax statements
+Annual tax statement / Form 16 generated from the year's locked runs; monthly TDS reconciles to it.
+Available to the employee in self-service.
+Access control
+An employee can view/download only their own payslips and tax statements.
+Payroll/Finance can view within scope for support; every view/download is audited.
+Bulk payslip export is restricted and logged.
+Rules
+A payslip exists only for a locked run; drafts have no payslip.
+Payslip totals equal the run's computed totals exactly (same decimal values).
+Superseded payslips are never deleted — retained for audit.
+#H2 9. Feature Area E — Loans, Advances, Reimbursements & Arrears
+These adjust an employee's pay beyond the standard structure. Each is auditable and flows into the run as line items.
+Loans & advances
+A loan/advance records principal, instalments (EMI), interest (if any), start period and schedule.
+Each run auto-deducts the due EMI as a deduction line item and reduces the outstanding balance.
+Supports foreclosure (one-time settlement), pause/resume, and revised schedules; every change is audited.
+Guard: total EMI deductions cannot push net pay below zero (Section 20).
+Reimbursements
+Reimbursement claims are submitted and approved in the Reimbursement module; Payroll executes the payout — either as a payslip earning line or a separate payment, per policy.
+Only approved claims are paid; claimed vs approved amounts are kept distinct; payout is marked against the claim.
+Arrears (retrospective changes)
+A back-dated increment, promotion or correction creates arrears computed as the difference between what was paid and what should have been paid for the affected past periods.
+Arrears are added as a separate earning line in the next open run — locked periods are never edited (Section 16).
+The arrears calculation is stored with its source (which change, which periods) for audit.
+Full-and-Final (F&F) settlement
+On separation (lifecycle event from Core HR), Payroll produces the exit settlement: final salary for payable days, pending reimbursements, leave encashment (from Leave), recoveries (outstanding loans/advances, notice shortfall), and applicable statutory.
+F&F is a special run for the employee, approved under maker-checker, producing a settlement statement and payment.
+Rules
+Loans, reimbursements and arrears appear as explicit line items on the payslip — nothing is silently adjusted.
+Recoveries in F&F cannot exceed what is legally recoverable (policy-configured).
+Leave encashment amount comes from Leave balances × the configured encashment rate.
+#H2 10. End-to-End Scenarios & User Stories
+The full set of payroll scenarios, each with actor, steps, outcome and edge cases.
+S1 — Standard monthly run. Actor: Payroll Officer (maker) + Finance (checker). Lock attendance/leave for the period → compute → review exceptions → Finance approves → lock → generate payslips, bank file, registers → disburse. Outcome: everyone paid correctly; outputs reconcile. Edge: exceptions (missing bank, negative net) block approval until resolved.
+S2 — New joiner mid-month. Actor: Payroll. Employee joins on the 10th; the engine prorates earnings by payable days from DOJ. Outcome: partial-month salary; statutory applied on actual wages. Edge: proration method (calendar vs working days) is config-driven (Confirm).
+S3 — Leaver / F&F. Actor: Payroll. On employee.separated, run F&F: final payable days, leave encashment, pending reimbursements, loan recovery, statutory. Outcome: settlement statement and payment. Edge: recovery capped to legally recoverable; negative settlement handled per policy.
+S4 — LOP from attendance. Actor: System. Unpaid absences reduce payable days. Outcome: pro-rated earnings and LOP line reflect the shortfall. Edge: late-approved regularisation after lock → handled as arrears next run.
+S5 — Overtime & night allowance. Actor: System. Attendance/Shifts provide overtime and night hours; the engine multiplies by configured rates. Outcome: OT and night-allowance earnings on the payslip. Edge: rates missing → flagged as exception, not assumed.
+S6 — Retro promotion arrears. Actor: Payroll. A promotion effective last month is approved this month; arrears = new minus old for the past period. Outcome: arrears earning line in the current run. Edge: the past locked run is never edited.
+S7 — Loan recovery. Actor: System. An active loan's EMI is auto-deducted each run until cleared. Outcome: outstanding reduces; payslip shows EMI line. Edge: if net would go negative, deduction is reduced/skipped per policy and flagged.
+S8 — Reimbursement payout. Actor: Payroll. An approved travel claim is paid via payroll. Outcome: reimbursement earning/payment recorded against the claim. Edge: only approved amount paid; duplicates blocked.
+S9 — Correction / re-run. Actor: Payroll + Finance. An error is found after lock; a correction run computes the delta and arrears/recovery; original payslip is superseded, not edited. Outcome: corrected net with audit of what changed. Edge: already-disbursed amounts are reconciled, not double-paid.
+S10 — Bank file generation & disbursement. Actor: Finance. After approval, generate the bank-format file; after payment, upload the UTR/reference and mark disbursed. Outcome: payment register; statuses updated. Edge: employees with missing/invalid bank details are excluded and listed for fix.
+S11 — Statutory filing. Actor: Finance. Export PF/ESI/PT/TDS registers and return data from the locked run. Outcome: filing-ready outputs that reconcile with payslips. Edge: config change mid-period does not retroactively alter the locked run.
+S12 — Employee views payslip. Actor: Employee. Opens the app, downloads the current payslip and the annual tax statement. Outcome: own documents only, via signed URL; access audited. Edge: cannot see any other employee's payslip.
+#H2 11. Data Model (MongoDB)
+Payroll owns the collections below. Money is stored as decimal (Decimal128), never float. Runs and line items are immutable once locked.
+| Collection
+| Purpose
+| Key fields
+| salary_components
+| Component master
+| code, name, type (earning/deduction), method, formula, flags, order, effective_from
+| salary_structures
+| Reusable structures
+| name, scope (grade/facility), component_refs[], effective_from, version
+| employee_salary
+| Per-employee assignment
+| employee_id, structure_id, overrides[], ctc, bank_ref, effective_from
+| statutory_configs
+| Statutory rules
+| jurisdiction, type (PF/ESI/PT/TDS/LWF), params{}, effective_from
+| payroll_runs
+| A run of a period
+| period, facility_scope, status, maker_id, checker_id, totals{}, locked_at
+| payslips
+| Per-employee statement
+| employee_id, run_id, period, gross, deductions_total, net, pdf_ref, status
+| payroll_line_items
+| Per-component computed value
+| run_id, employee_id, component_code, type, amount(Decimal128), basis
+| loans
+| Loans/advances
+| employee_id, principal, emi, outstanding, schedule, status
+| reimbursement_payouts
+| Executed payouts
+| claim_id, employee_id, approved_amount, run_id, status
+| bank_files
+| Disbursement files
+| run_id, format, generated_at, storage_key, utr_ref, status
+payslip document (shape)
+Relationships. employee_salary.employee_id references Core HR employees; payroll_line_items and payslips reference run_id + employee_id; reimbursement_payouts.claim_id references the Reimbursement module.
+Indexing
+payroll_runs: unique on (period + facility_scope + run_type) to prevent duplicate runs; index on status.
+payslips: unique on (employee_id + run_id); index on (employee_id + period) for self-service.
+payroll_line_items: (run_id + employee_id); loans: (employee_id + status); statutory_configs: (jurisdiction + type + effective_from).
+Integrity. A run's compute and lock write runs + line items + payslips inside a transaction; once status = locked the run and its line items/payslips are immutable (corrections create a new run). Decimal128 everywhere monetary; rounding applied per the configured policy.
+#H2 12. API Specification
+REST under /api/v1, JWT-authenticated, maker-checker enforced on run approval. Money is sent/returned as decimal strings. Run and disburse endpoints are idempotent.
+| Method & path
+| Purpose
+| GET/POST/PATCH /payroll/components
+| Manage salary components
+| GET/POST/PATCH /payroll/structures
+| Manage salary structures
+| PUT /employees/{id}/salary
+| Assign/update an employee's salary & overrides
+| GET/POST/PATCH /payroll/statutory-configs
+| Manage statutory rules
+| POST /payroll/runs
+| Create a run for a period/scope (locks inputs)
+| POST /payroll/runs/{id}/compute
+| Compute line items & payslips (draft)
+| GET /payroll/runs/{id}/exceptions
+| List blocking exceptions
+| POST /payroll/runs/{id}/approve
+| Checker approves (maker cannot)
+| POST /payroll/runs/{id}/lock
+| Lock the approved run
+| POST /payroll/runs/{id}/payslips
+| Generate payslip PDFs
+| POST /payroll/runs/{id}/bank-file
+| Generate bank disbursement file
+| POST /payroll/runs/{id}/disburse
+| Mark disbursed / attach UTR
+| GET /payslips/me · GET /payslips/{id}/download
+| Employee self-service
+| GET/POST /payroll/loans · POST /loans/{id}/foreclose
+| Loans & advances
+| POST /payroll/reimbursements/{claimId}/pay
+| Execute a reimbursement payout
+| GET /payroll/reports/{key}
+| Registers, salary register, variance, cost by dept
+| POST /payroll/runs/{id}/fnf
+| Produce F&F settlement for a leaver
+Sample — compute a run
+Sample — approve (maker-checker)
+Conventions. Errors (VALIDATION_ERROR, DUPLICATE_RUN, RUN_LOCKED, SELF_APPROVAL_FORBIDDEN, NEGATIVE_NET, MISSING_STATUTORY_CONFIG, FORBIDDEN); idempotency keys on create/compute/disburse; decimal strings for all money; OpenAPI auto-generated by FastAPI.
+#H2 13. Frontend Specification (React)
+React + TypeScript with the shared design system, React Query for server state and React Hook Form for forms. Money is displayed with the configured currency and rounding; the payroll run is a guided, status-driven workflow.
+Screens
+| Screen
+| Purpose
+| Component & structure builder
+| Create components (method, formula, flags, order) and assemble structures
+| Employee salary assignment
+| Assign structure, overrides, CTC, effective date
+| Statutory config
+| Maintain PF/ESI/PT/TDS/LWF parameters (effective-dated)
+| Payroll run dashboard
+| Period status, totals, stepper (create → compute → review → approve → lock → outputs)
+| Exception review
+| Blocking exceptions with fix links; cannot approve until clear
+| Approval screen
+| Checker approves/rejects; maker sees it disabled
+| Payslip view
+| Per-employee breakup; batch generate/download (restricted)
+| Loans & advances
+| Create, schedule, foreclose; outstanding balances
+| Reimbursement payout
+| Approved claims ready to pay
+| Reports
+| Salary register, registers, variance, cost by department, bank file
+| My payslips (ESS)
+| Employee self-service list + download + tax statements
+Behaviour
+Run stepper reflects backend status; actions enable only at the right stage and for the right role (maker vs checker).
+Formula builder validates that a component references only earlier components (no cycles), with a live preview on a sample salary.
+Money fields use decimal input with currency formatting; no floating-point rounding in the UI.
+Exception list blocks the Approve action until empty; each row deep-links to the fix (e.g. employee bank details in Core HR).
+Destructive/financial actions (approve, lock, disburse) require explicit confirmation and show who approved.
+UI states. Loading (skeletons), empty, error (retry), computing (progress for long runs via job polling), locked (read-only badge), and masked (sensitive fields for non-permitted viewers).
+Role-based rendering. Maker sees compute/generate; Checker sees approve/disburse; employees see only their payslips. Hidden actions are also enforced by the API.
+Accessibility & responsiveness. Desktop-first (payroll is desk work); the ESS payslip view is mobile-friendly; keyboard navigable, WCAG 2.1 AA, localised currency/number formats.
+#H2 14. Backend Specification (FastAPI)
+FastAPI + Pydantic over MongoDB (Motor), with a deterministic calculation engine and run orchestration. Money uses Python Decimal end to end.
+Layers
+Routers — /payroll/*; thin, validate and delegate.
+Services — StructureService, CalculationEngine, RunService, StatutoryService, PayslipService, LoanService, ReimbursementService, BankFileService, FnFService.
+Repositories — per-collection data access (Decimal128 mapping).
+Schemas — Pydantic models; money as Decimal/string, never float.
+Auth/RBAC — enforces permissions + maker-checker + data scope.
+Events / outbox — publishes payroll events reliably.
+Calculation engine (core)
+Gather inputs per employee: salary structure (effective for the period), payable days/LOP (Attendance), overtime/night/on-call hours (Attendance/Shifts), leave (Leave), loans, approved reimbursements, arrears.
+Evaluate components in defined order; each component is fixed, a percentage of an earlier component, or a formula over earlier components and inputs. Proration applies where the component basis is attendance-linked.
+Resolve statutory deductions from the active statutory_config (applicability per employee).
+Sum earnings = gross; sum deductions; net = gross − deductions; apply configured rounding so totals reconcile.
+Write payroll_line_items (one per component) — the audit granularity — and the payslip record.
+The engine is pure and deterministic: same inputs → same outputs; no wall-clock or randomness; all money in Decimal with a single rounding policy.
+Run orchestration
+create locks the input snapshot (attendance/leave) for the period so later changes don't shift the run.
+compute runs as a background job (Celery) for large populations, writing results transactionally; progress is pollable.
+approve enforces maker ≠ checker; lock makes the run immutable; payslips, bank-file, registers are generated from the locked run.
+Corrections create a new run computing the delta (arrears/recovery); the original stays locked.
+Idempotency & integrity. Create/compute/disburse accept idempotency keys; multi-document writes are transactional; a locked run and its line items/payslips are immutable.
+Events emitted. payroll.run.created, payroll.run.computed, payroll.run.approved, payroll.run.locked, payslip.generated, bankfile.generated, payroll.disbursed, loan.recovered, reimbursement.paid, fnf.settled (consumers in Section 15).
+#H2 15. Inter-Module Integration
+Payroll sits between the modules that supply its inputs and the systems that receive its outputs. It reads inputs by employee_id and reacts to their events; it publishes payroll events and files downstream.
+Data & events exchanged
+| Direction
+| Module / system
+| Payroll exchanges
+| Input
+| Core HR
+| employee, grade/band, employment type, bank ref; reacts to activated/promoted/confirmed/separated
+| Input
+| Attendance
+| payable days, overtime, LOP
+| Input
+| Shifts
+| night / on-call / shift-differential hours
+| Input
+| Leave
+| paid/unpaid days, leave-encashment balance
+| Input
+| Reimbursement
+| approved claims to pay
+| Output
+| ESS / Mobile App
+| payslips, tax statements (payslip.generated)
+| Output
+| Bank
+| disbursement file; disbursed status + UTR
+| Output
+| Compliance
+| statutory registers and returns data
+| Output
+| Accounting
+| payroll cost postings on run lock
+Contract. Payroll never re-keys input data — it reads by employee_id and treats the source module as authoritative. Outputs are produced only from a locked run, so payslips, bank file, registers and accounting postings all reconcile.
+#H2 16. Business Rules & Validations
+Authoritative rules the backend enforces, numbered for reference from tests (Section 21).
+Decimal money. All amounts are Decimal (Decimal128 in storage); never float. One configured rounding policy is applied consistently.
+Net identity. For every payslip and the run, net = gross − total_deductions must hold exactly after rounding.
+Component order. Components evaluate in defined order; a percentage/formula component may reference only earlier components (no cycles).
+No assumed statutory. PF/ESI/PT/TDS/LWF rates and thresholds come only from the active statutory_config; none are hard-coded.
+Input snapshot. A run locks its attendance/leave input snapshot at create; later changes to those inputs do not alter the run (they become arrears).
+Maker-checker. Compute and approve are different permissions; the maker of a run cannot approve it (SELF_APPROVAL_FORBIDDEN).
+Locked = immutable. After lock, the run, its line items and payslips cannot change; corrections create a new run.
+Arrears by reversal. Retrospective changes are applied as explicit arrears/recovery line items in an open run, never by editing a locked period.
+Proration. Attendance-linked components prorate by payable days using the configured method; new joiners/leavers are prorated from DOJ/LWD.
+Negative net guard. If deductions would push net below zero, the run flags an exception; configurable policy reduces/defers recoverable deductions (e.g. loan EMI).
+One run per period/scope. Duplicate runs for the same period + facility scope + type are blocked (DUPLICATE_RUN).
+Reconciliation. Payslips, registers and the bank file are all generated from the same locked run and must reconcile to its totals.
+Approved-only payouts. Reimbursements pay only the approved amount against a valid claim; duplicates are blocked.
+Audit everything. Create, compute, approve, lock, generate, disburse, and every config/structure change are audited with actor, timestamp and before/after.
+Access & masking. Employees see only their own payslips; bank and others' breakdowns are masked and excluded from list APIs.
+#H2 17. Security, Privacy & Audit
+Payroll holds the most financially sensitive data, so controls are strict and every action is traceable.
+Sensitive data handling
+Bank account numbers are encrypted/tokenised (shared with Core HR) and masked (****) everywhere except the permitted single-record view; never returned in list APIs or logs.
+Salary breakdowns of other employees are never exposed; an employee sees only their own.
+Statutory IDs (PAN/PF/ESI) are access-restricted.
+Access & segregation of duties
+Backend-enforced RBAC with maker-checker: compute and approve cannot be done by the same person; disburse is Finance-only.
+Data scope confines payroll/finance to assigned facilities.
+Bulk exports (registers, bank file, payslip batch) are restricted and logged with who exported what and when.
+Immutability & integrity
+Locked runs and their payslips/line items are immutable; corrections are new runs, so history is never rewritten.
+Multi-document writes are transactional; outbox guarantees events are delivered to downstream modules.
+Audit trail
+Every payroll action (config change, structure edit, salary assignment, run create/compute/approve/lock/disburse, payout, loan change, payslip download/export) is written to the audit log with actor, timestamp, IP and before/after.
+The audit log is immutable and exportable for internal and statutory audit.
+Privacy & compliance. Aligns with applicable regulation (data-protection and tax/labour law); retention of payslips, registers and tax statements per the legally required period. Logging: never log full bank numbers, PANs, salary figures tied to identity, or secrets.
+#H2 18. Notifications & Events
+Payroll raises domain events for other modules and user notifications via the shared notification service.
+Events (for other modules / systems)
+| Event
+| Raised when
+| Main consumers
+| payroll.run.locked
+| A run is approved and locked
+| Accounting (cost post), Audit
+| payslip.generated
+| Payslip PDFs ready
+| ESS / Mobile App
+| bankfile.generated
+| Bank file produced
+| Finance / disbursement
+| payroll.disbursed
+| Payment confirmed (UTR attached)
+| ESS, Accounting
+| loan.recovered
+| An EMI is deducted
+| Loan ledger, Employee
+| reimbursement.paid
+| A claim is paid
+| Reimbursement module
+| fnf.settled
+| Exit settlement completed
+| Core HR (separation close), Accounting
+| statutory.registers.ready
+| Registers generated
+| Compliance
+User notifications
+| Notification
+| Recipients
+| Channels
+| Run awaiting approval
+| Finance approver
+| In-app, email
+| Run approved / locked
+| Payroll officer
+| In-app
+| Payslip available
+| Employee
+| Push, email, in-app
+| Salary credited
+| Employee
+| Push, in-app
+| Loan EMI deducted / loan closed
+| Employee
+| In-app
+| Reimbursement paid
+| Employee
+| Push, in-app
+| Exception needs fixing
+| Payroll officer (and HR for data fixes)
+| In-app, email
+Delivery. Notifications dispatch asynchronously with a dedupe key (one per recipient/event) and safe retries; payslip and salary-credit messages fire only after the run is locked/disbursed. Templates and channel preferences are configured in Company Administration.
+#H2 19. Reports & Exports
+All reports are produced from locked runs so they reconcile exactly. They respect role data scope; large exports run as background jobs and every export is audited.
+| Report
+| Content
+| Key filters
+| Salary register
+| Per-employee earnings, deductions, gross, net for a period
+| period, facility, department
+| Payslip batch
+| All payslips for a run (bulk PDF, restricted)
+| run / period
+| Bank transfer file
+| Net pay per employee in the bank's format
+| run, bank
+| PF register
+| PF-applicable wages, employee + employer contribution
+| period, facility
+| ESI register
+| ESI wages and contributions
+| period, facility
+| Professional Tax register
+| PT by state slab
+| period, state
+| TDS register
+| Tax deducted per employee; data for returns and Form 16
+| period, employee
+| Variance report
+| This cycle vs last: headcount, gross, net, by component
+| period vs period
+| Cost by department
+| Payroll cost rolled up by department/facility/grade
+| period, facility
+| Loan & advance report
+| Outstanding, recovered, closed
+| status, employee
+| Reimbursement report
+| Claimed vs approved vs paid
+| period, category
+| Disbursement register
+| Net paid, UTR/reference, status
+| run
+Behaviour. Interactive filters and drill-down to the employee/component line item; scheduled reports can be emailed to finance/leadership; exports to Excel/PDF/CSV and bank-specific formats. Headcount cost and variance also feed the leadership dashboards (owned by the Reports module, sourced from Payroll).
+#H2 20. Edge Cases & Error Handling
+Expected behaviour for the tricky payroll cases.
+| Case
+| Expected handling
+| New joiner mid-period
+| Prorate earnings by payable days from DOJ; statutory on actual wages (method config-driven)
+| Leaver mid-period
+| Prorate to LWD and route to F&F; stop future deductions
+| Negative net pay
+| Flag exception; reduce/defer recoverable deductions (e.g. loan EMI) per policy; never disburse negative
+| Missing bank details
+| Exclude from bank file; list for fix in Core HR; block disburse for that employee
+| Missing statutory config
+| Block the run with MISSING_STATUTORY_CONFIG; never assume a rate
+| Missing OT/allowance rate
+| Flag as exception; do not guess a rate
+| Duplicate run for a period
+| Reject with DUPLICATE_RUN
+| Retro change to a locked period
+| Never edit the locked run; compute arrears/recovery into the next open run
+| Late-approved regularisation after lock
+| Handle as arrears next run
+| Compute job fails midway
+| Transactional write rolls back; run stays in “compute failed”; safe to re-run (idempotent)
+| Rounding differences
+| Single rounding policy ensures gross − deductions = net; residual (if any) handled by configured rule
+| Maker tries to approve own run
+| SELF_APPROVAL_FORBIDDEN
+| Edit after approval
+| Rejected (RUN_LOCKED); use a correction run
+| Multi-currency / cross-facility
+| Each run has one currency/jurisdiction; mixed scopes are separate runs (future multi-currency is roadmap)
+| Employee views another's payslip
+| FORBIDDEN; no data leakage
+| Downstream event delivery fails
+| Outbox + retry; consumers idempotent
+Principle. Fail closed on anything that affects money: block rather than guess, never disburse an unapproved or negative amount, and keep locked runs immutable — corrections are always new, auditable runs.
+#H2 21. Acceptance Criteria & Test Scenarios
+Given/When/Then checks per feature area, mapped to the business rules (Section 16). Calculation accuracy and locked-period immutability are the highest-priority tests.
+Salary structure & calculation
+Given a structure where HRA = 40% of Basic, when a run computes, then HRA equals exactly 40% of the computed Basic in decimal (Rule 1, 3).
+Given any computed payslip, when totals are checked, then gross − deductions = net to the configured rounding (Rule 2).
+Given a formula component referencing a later component, when saved, then it is rejected (no cycles) (Rule 3).
+Payroll run & maker-checker
+Given a computed run, when the maker tries to approve it, then SELF_APPROVAL_FORBIDDEN (Rule 6).
+Given a locked run, when any edit is attempted, then RUN_LOCKED and nothing changes (Rule 7).
+Given a second run for the same period/scope, when created, then DUPLICATE_RUN (Rule 11).
+Statutory
+Given no active statutory config, when a run computes, then it blocks with MISSING_STATUTORY_CONFIG (Rule 4).
+Given a config change effective next month, when this month's locked run is viewed, then it is unchanged (Rule 8).
+Proration, LOP & arrears
+Given a joiner on the 10th, when the run computes, then earnings prorate by payable days (Rule 9).
+Given a back-dated increment, when processed, then arrears appear as a line item in the open run and the past run is untouched (Rule 8).
+Loans, reimbursements, F&F
+Given an EMI that would make net negative, when computed, then an exception is raised and the deduction is reduced/deferred per policy (Rule 10).
+Given a separation, when F&F runs, then leave encashment, recoveries and dues reconcile in the settlement.
+Permissions & self-service
+Given an employee, when they request another's payslip, then FORBIDDEN (Rule 15).
+Given a locked run, when payslips/registers/bank file are generated, then all reconcile to the run totals (Rule 12).
+QA coverage. Calculation accuracy (decimal, rounding, proration), maker-checker, locked-period immutability, idempotent re-runs, statutory correctness, permission/negative tests, and reconciliation across payslips/registers/bank file. A dry-run/parallel-run against legacy payroll before go-live; no critical/high defects open at sign-off.
+#H2 22. Assumptions & Open Questions (Confirm)
+Items Finance/HR must confirm before policy-dependent logic is implemented. The engine, structures, run workflow and APIs can be built in parallel against configurable rules.
+Calculation ownership — does the HRMS calculate payroll in full, or import approved figures from an external payroll system?
+Statutory jurisdiction & rates — which country/state rules apply; PF/ESI/PT/TDS/LWF rates, ceilings, slabs and the tax regime.
+Salary components & formulas — the exact component list, methods and inter-dependencies (e.g. HRA basis).
+Hospital pay rules — night, on-call, shift-differential, overtime and risk-allowance rates and how they derive from attendance/shifts.
+Payroll calendar & cut-off — pay period, attendance cut-off date, pay date.
+Proration method — calendar days vs working days for mid-month joiners/leavers and LOP.
+Rounding policy — per-component vs net, rounding direction and precision.
+Overtime & allowance rates — multipliers and eligibility.
+Loans — interest handling, foreclosure, max EMI vs net floor.
+Reimbursements — paid via payroll or separately; taxability.
+F&F rules — leave encashment rate, notice recovery, recoverable limits.
+Bank file format — the bank's exact layout(s) and multi-bank support.
+Arrears & corrections — approval path and presentation on the payslip.
+This is Module 2 of the series. Same 22-section structure as Module 1 (Core HR Management). Send the next module to continue.
+","complete":true},"frame":{"slug":"d3348b39-ea74-4a84-a513-57aea4ea3f37","url":"https://claude.ai/artifact/T5ftKV9WcEz9PtnbH3ogG6","artifactUrl":"https://claude.ai/artifact/T5ftKV9WcEz9PtnbH3ogG6"}}
+This doc takes suggestions. Rewording what is already here ("tighten", "improve", "review", "clean up", "this is clunky") → lay the changes in the doc as suggestions: guide( items = ["topic.index", "topic.suggestions"] ) first. Small fixes met on the way (a typo) go in as suggestions with them. The same when asked to suggest, propose or mark up, when the person wants to look before it goes in, and for a question that invites changes ("Any suggestions?", "What would you change?"): suggestions in the doc on this reply, not a list in chat and not comments. An ask for only an exact fix (a typo, a stated fact), new content, a delete or a move → save the edit as usual; the same in a doc you made in this chat, for a rewrite of the whole doc, when told to edit directly, and on an unattended run. While the person is in Suggesting mode, lay it as a suggestion. The person tells you in chat to go ahead with suggestions you laid on an earlier reply ("go ahead", "do the second one") → accept the ones they mean (topic.suggestions), rather than write the change again. Any other question about the doc → answer in chat.

@@ -1,0 +1,677 @@
+{"verdict":"allow","rev":23,"data":{"rev":23,"xml":"
+#H1 Core HR Management — Module Specification (Hospital HRMS)
+As of  · Prepared by
+Module 1 of the Hospital HRMS. Complete developer-grade specification — all scenarios, frontend and backend, data model, APIs and inter-module links. Core HR is the foundation every other module reads from.
+#H2 1. Module Overview & Purpose
+Core HR Management is the foundation module of the Hospital HRMS: it holds the single, authoritative record of every employee and the organisation they belong to. Every other module — payroll, attendance, shifts, leave, performance, compliance and the employee app — reads identity, employment and reporting data from here and never keeps its own copy.
+What it owns
+The Employee Master — one canonical record per staff member, keyed by a unique employee code.
+The Employee Lifecycle — every state a person moves through from pre-boarding to exit, with an auditable history.
+The Organisation Structure — group, facilities, departments, designations, grades and reporting lines.
+Employee Documents — the document vault entries attached to each employee.
+Clinical Credentials — registration and licence records that gate clinical work (hospital-specific).
+Why it is first. Nothing else can function until an employee exists with a department, designation, grade and reporting manager. Core HR is built in the foundation phase and exposes the identity and org APIs the rest of the system depends on.
+Design rule — one source of truth. There is exactly one employee identity. Other modules reference it by employee_id; they must not duplicate name, department, salary band or contact data. A change here propagates through events (Section 18), so downstream modules stay consistent.
+Audience of this document. Backend and frontend developers, QA, and the HR/business owner. It specifies behaviour, data, APIs, UI, inter-module links and test scenarios in enough detail to implement and verify the module.
+#H2 2. Scope & Objectives
+This module delivers five feature areas. Everything an employee record needs to exist, evolve and be found lives here; anything that computes on top of that record (pay, attendance, roster) lives in other modules.
+In scope
+| #
+| Feature area
+| Covers
+| A
+| Employee Master
+| Create, view, edit, search employees; full profile; employee-code generation; bulk import
+| B
+| Employee Lifecycle
+| Pre-boarding → active → probation/confirm → transfer/promotion → suspension → notice → separated, with history
+| C
+| Organisation Structure
+| Group, facilities, departments, designations, grades, reporting lines, org chart
+| D
+| Document Management
+| Upload, verify, version, expiry-track employee documents
+| E
+| Clinical Credentials
+| Registration/licence records, verification status, expiry gating for clinical staff
+Out of scope (owned elsewhere, referenced here)
+Payroll calculation and salary structures → Payroll module (consumes grade/employment type/bank refs).
+Attendance, shifts and leave processing → those modules (consume employee + department + reporting line).
+Recruitment/onboarding workflow and candidate data → Recruitment module (hands a hired candidate to Core HR to create the master record).
+Statutory compliance registers → Compliance module (consumes credential expiry events).
+Objectives
+Maintain exactly one canonical employee record, reused everywhere by employee_id.
+Make every lifecycle change auditable and reversible-by-record (no hard deletes).
+Model the hospital's multi-facility structure so policies and reporting roll up correctly.
+Keep documents and clinical credentials current, with expiry alerts and gating.
+Expose clean, permission-scoped APIs and events for all downstream modules.
+#H2 3. Roles & Permissions
+Access is enforced in the backend on every call, with a data scope that limits which records a role can see. The UI only hides what the backend already forbids.
+| Action
+| Super Admin
+| HR Manager
+| HR Executive
+| Dept Head
+| Employee
+| Create employee
+| ✓
+| ✓
+| ✓
+| –
+| –
+| View employee profile
+| All
+| All
+| All
+| Own dept
+| Self
+| Edit core employment (dept, designation, grade, manager)
+| ✓
+| ✓
+| –
+| –
+| –
+| Edit personal/contact fields
+| ✓
+| ✓
+| ✓
+| –
+| Self (request → HR approve)
+| View sensitive fields (bank, national ID, salary band)
+| ✓
+| ✓
+| Masked
+| –
+| Self (own, masked)
+| Lifecycle transition (confirm, transfer, promote, suspend, separate)
+| ✓
+| ✓
+| Initiate only
+| Initiate (own dept)
+| –
+| Manage org structure (facility/dept/designation/grade)
+| ✓
+| ✓
+| –
+| –
+| –
+| Upload document
+| ✓
+| ✓
+| ✓
+| –
+| Self
+| Verify / reject document
+| ✓
+| ✓
+| ✓
+| –
+| –
+| Manage credentials & verification
+| ✓
+| ✓
+| ✓
+| View (own dept)
+| View/update own
+| Bulk import employees
+| ✓
+| ✓
+| –
+| –
+| –
+| View audit log
+| ✓
+| ✓ (HR scope)
+| –
+| –
+| –
+Data scope rules
+HR roles see all employees across facilities (or scoped to assigned facilities if configured).
+Department Head sees only employees whose current department (or sub-tree) they head; cannot see other departments.
+Employee sees only their own record and the public directory fields of others (name, designation, department, official contact) within policy.
+Masked fields (bank account, national ID) render as **** for roles with partial access and are never returned in list APIs.
+Permission model. Permissions are fine-grained (employee.create, employee.edit.core, employee.lifecycle.approve, org.manage, document.verify, credential.manage). Roles bundle permissions; a role may be scoped to one or more facilities. Custom roles can be created by the Super Admin without code changes.
+#H2 4. Key Concepts & Entities
+These terms have precise meanings in this module and are used consistently across the API, data model and UI.
+| Term
+| Meaning
+| Employee
+| A person employed by the hospital group, in any employment type, with one canonical record.
+| employee_id
+| The immutable internal identifier (database id) used by every other module to reference the person.
+| Employee code
+| The human-readable staff number shown on screens and reports (e.g. KMH-0423), generated by a configurable rule, unique and never reused.
+| Employment type
+| Permanent, contract, visiting consultant, locum, intern, trainee, outsourced/housekeeping — drives policy eligibility downstream.
+| Group
+| The top of the organisation — the hospital group/company that owns one or more facilities.
+| Facility
+| A hospital, clinic or unit with its own address, and (for other modules) its own geo-fence, calendar and policies.
+| Department
+| An organisational unit within a facility (ICU, OT, ward, lab, radiology, pharmacy, admin); can be nested.
+| Designation
+| Job title (Staff Nurse, Consultant Physician, Lab Technician, HR Executive).
+| Grade / band
+| The level used for policy and pay banding; maps to salary structures in Payroll.
+| Reporting line
+| The manager an employee reports to; forms the approval and visibility hierarchy.
+| Lifecycle state
+| The employee's current status in their journey (pre-boarding, active, probation, confirmed, on-notice, suspended, separated).
+| Document
+| A file attached to an employee (ID proof, certificate, contract) with type, verification status and optional expiry.
+| Credential
+| A clinical registration, licence or mandatory certification with issue/expiry dates and verification status.
+| Employee history
+| The immutable, time-stamped log of every lifecycle and key-field change for an employee.
+Canonical-record principle. employee_id is created once and never changes, even across transfers, promotions, rehires (a rehire links to the prior record) or facility moves. Employee code is the external label; employee_id is the internal key.
+#H2 5. Feature Area A — Employee Master
+The Employee Master is the create/read/update surface for the canonical record and the directory everyone searches.
+Field groups
+| Group
+| Fields
+| Notes
+| Identity
+| employee_code, title, first/middle/last name, DOB, gender, photo, blood group, nationality, national ID, marital status
+| national ID is sensitive/masked
+| Contact
+| personal phone, official phone, personal/official email, present address, permanent address, emergency contact(s)
+| at least one phone + emergency contact required
+| Employment
+| facility, department, designation, grade, employment type, date of joining, reporting manager, work location, probation period, confirmation date
+| core fields — HR-edit only
+| Clinical
+| registration no., council/registry, specialisation, qualifications
+| present only for clinical employment types
+| Payroll refs
+| CTC/band ref, bank account (masked), PAN/tax id, PF/ESI ids
+| values used by Payroll; stored but access-restricted
+| Statutory/compliance
+| background-check status, contract ref, document checklist status
+| drives activation gating
+| System
+| employee_id, lifecycle_state, created_by/at, updated_by/at, is_active
+| system-managed
+Operations
+Create employee. Manually by HR, or auto-created when Recruitment hands over a hired candidate (pre-fills identity/contact). Generates employee_id and, on activation, the employee code and self-service login.
+View profile. Tabbed profile (personal, employment, documents, credentials, history) rendered per the viewer's permission and data scope.
+Edit. Core employment fields are HR-only and audited; personal/contact edits by the employee raise a change request that HR approves.
+Employee-code generation. Configurable pattern {FACILITY}-{SEQ} (or group-wide sequence); codes are unique, never reused, and assigned at activation. Pattern is set in Company Administration.
+Bulk import. CSV/Excel import for migration: validate rows (mandatory fields, references exist, no duplicate identity), show a dry-run report, then commit valid rows and list rejects with reasons.
+Search & directory. Server-side search/filter by name, code, department, designation, facility, status, employment type; paginated, sorted; export within permission.
+Deactivate / reactivate. Soft state only — records are never hard-deleted (see Lifecycle and retention).
+Validation highlights
+Mandatory: name, DOB, gender, facility, department, designation, grade, employment type, date of joining, reporting manager (except top of hierarchy).
+Uniqueness: employee code; and a duplicate-identity guard on (national ID) and/or (name + DOB + phone) to block double records.
+References must exist and be active (facility/department/designation/grade/manager).
+Clinical employment types require registration number and at least one credential before clinical activation.
+#H2 6. Feature Area B — Employee Lifecycle
+Every employee moves through a defined set of states. The backend enforces the allowed transitions as a state machine; each transition writes an immutable history row and emits an event.
+Transitions (authoritative)
+| Trigger
+| From
+| To
+| Who
+| Activate
+| Pre-boarding
+| Probation (or Confirmed)
+| HR
+| Confirm
+| Probation
+| Confirmed
+| HR / Manager
+| Transfer / Promote
+| Probation or Confirmed
+| same state (history recorded)
+| HR
+| Suspend
+| Confirmed
+| Suspended
+| HR
+| Reinstate
+| Suspended
+| Confirmed
+| HR
+| Resign
+| Probation or Confirmed
+| On-notice
+| Employee / HR
+| Exit complete
+| On-notice
+| Separated
+| HR
+| Terminate
+| Probation or Confirmed
+| Separated
+| HR
+| Rehire
+| Separated
+| Probation / Confirmed (new spell)
+| HR
+Only these transitions are valid; anything else returns INVALID_TRANSITION. Effective-dated transitions (transfer, promotion) are scheduled and applied on their date.
+#H2 7. Feature Area C — Organisation Structure
+The hospital group is modelled as a hierarchy. A group owns one or more facilities; each facility owns departments (which may nest into sub-units); every employee sits in a department and carries a designation, a grade and a reporting manager.
+How org data is managed
+Super Admin / HR Manager create and maintain facilities, departments, designations and grades (configured in Company Administration).
+Departments can nest (e.g. Medicine → Cardiology) via parent_department_id; each department has a head.
+Designations and grades are reusable master lists applied to employees; grade maps to salary banding in Payroll.
+Reporting lines form the approval and visibility hierarchy and must be acyclic (no manager cycles).
+A facility, department, designation or grade that is in use cannot be deleted — it is deactivated only after its employees are reassigned.
+The org chart view (GET /org/chart) renders this hierarchy for HR and leadership.
+#H2 8. Feature Area D — Document Management
+Each employee has a document vault. Documents are stored privately, verified by HR, versioned, and optionally expiry-tracked. This area feeds the Compliance module and onboarding completeness checks.
+Document types (configurable)
+ID proof, address proof, educational certificates, experience letters, employment contract, offer/appointment letter, PAN/tax, bank proof, photo, and clinical certificates. Each type is marked required/optional per employment type and carries a flag for whether it has an expiry.
+Upload → verify → expiry workflow
+Employee or HR selects a document type and uploads a file.
+Backend validates MIME/extension (allow-list), size limit, and scans for malware where available; metadata is saved and the file goes to private object storage.
+The document enters Pending verification; HR reviews and sets Verified, Rejected (with reason), or Re-upload required.
+If the type has an expiry, the expiry date is captured; a scheduled job raises reminders at configurable lead times (e.g. 90/60/30 days) and marks Expired when due.
+Authorised users view/download via short-lived signed URLs; every access is audited.
+Data captured per document
+document_id, employee_id, document_type, filename, storage_key, mime_type, size, version, uploaded_by, uploaded_at, verification_status, verified_by, verified_at, expiry_date, remarks.
+Versioning. A re-upload of the same type creates a new version; prior versions are retained (never overwritten) and the latest verified version is the active one.
+Rules
+Private storage only; files are never public. Download is via time-limited signed URL.
+Allow-listed types and a maximum size; reject others with a clear message.
+A document completeness checklist per employee drives onboarding activation (Section 6 and 10).
+Soft-delete only (authorised); the file and metadata are retained per retention policy.
+Inter-module link. Clinical certificates with expiry also surface in Credentials (Section 9) and raise events the Compliance module consumes. Onboarding reads the checklist completeness to allow activation.
+#H2 9. Feature Area E — Clinical Credentials & Qualifications
+This is the hospital-specific heart of Core HR: no clinician works without a valid licence, so credentials are tracked, verified and used to gate clinical activation and rostering. This area is the source of truth that the Compliance module reports on.
+What is tracked
+Medical/nursing council registration (number, council, validity).
+Specialty certifications and qualifications (degree, institution, year).
+Mandatory training/certifications (e.g. BLS, ACLS, infection control) with issue and expiry dates.
+Verification status per credential: Pending, Verified, Rejected, Expired.
+Credential lifecycle
+Credential is added (by HR, or by the employee during onboarding) with issue/expiry dates and an evidence document (links to Section 8).
+HR verifies against the issuing body or evidence; status becomes Verified (or Rejected with reason).
+A scheduled job watches expiry and raises alerts at configurable lead times (90/60/30 days) to the employee, manager and HR.
+On expiry, the credential is marked Expired and the employee is flagged.
+Gating rules (critical)
+A clinical employment type cannot be activated until its mandatory registration/licence is Verified.
+If a mandatory credential is Expired, the employee is flagged and can be blocked from clinical rostering (enforced in the Shifts module, which reads credential status from here).
+Clinical allowances in Payroll depend on a valid clinical credential (Payroll reads status).
+Data captured per credential
+credential_id, employee_id, type (registration / certification / training), name, issuing_body, number, issue_date, expiry_date, verification_status, verified_by, evidence_document_id, remarks.
+Inter-module links. Emits credential.verified, credential.expiring, credential.expired events → consumed by Compliance (reporting), Shifts (rostering gate) and Payroll (allowance eligibility). See Sections 15 and 18.
+#H2 10. End-to-End Scenarios & User Stories
+These cover the full set of Core HR scenarios — the happy paths and the edge cases around them. Each names the actor, the steps, the outcome and the main edge cases.
+S1 — New hire creation & activation. Actor: HR. HR creates the record (or it arrives from Recruitment), fills employment details, collects and verifies mandatory documents and (for clinicians) credentials, then activates. Outcome: employee_id exists, employee code and login generated, lifecycle = Active, employee.created/employee.activated events fired. Edge: activation blocked if mandatory documents/credentials incomplete; duplicate-identity guard triggers if the person already exists.
+S2 — Employee self-updates contact details. Actor: Employee. Employee edits phone/address on the app; a change request is created and routed to HR. Outcome: on HR approval the field updates and is audited. Edge: change rejected returns to employee with reason; core employment fields are not self-editable.
+S3 — Transfer between departments/facilities. Actor: HR/Dept Head initiates, HR approves. Select new facility/department/designation/manager with an effective date. Outcome: record updated, history row written, downstream modules (attendance geo-fence, roster, reporting) pick up the new org via events. Edge: transfer dated in the future is scheduled; employee code may or may not change per policy (Confirm).
+S4 — Promotion / grade change. Actor: HR. New designation/grade with effective date. Outcome: history recorded; Payroll notified to apply the new band from the effective date. Edge: retro-effective promotions create arrears handled by Payroll.
+S5 — Probation confirmation. Actor: HR/Manager. At probation end the system prompts a confirmation review; HR confirms or extends. Outcome: lifecycle Probation → Confirmed (or extended with a new date); history written. Edge: overdue confirmations are flagged on the HR dashboard.
+S6 — Suspension. Actor: HR. Suspend with reason and dates. Outcome: lifecycle = Suspended; downstream access/rostering restricted via events; reversible on reinstatement. Edge: payroll treatment during suspension is policy-driven (Confirm).
+S7 — Resignation / exit. Actor: Employee/HR initiates. Separation workflow (owned by the Separation module) is triggered; on completion Core HR sets lifecycle = Separated, disables login at the approved time, retains the record. Outcome: employee.separated event; history preserved. Edge: access revocation timing and final-settlement dependency are confirmed with HR.
+S8 — Rehire. Actor: HR. A returning ex-employee is re-activated and linked to the prior employee_id (new employment spell), not created as a brand-new identity. Outcome: continuous history; prior documents available per policy. Edge: duplicate-identity guard detects the prior record and offers rehire instead of create.
+S9 — Data correction. Actor: HR. Correct a wrong field (e.g. DOB typo). Outcome: value updated, before/after captured in audit. Edge: corrections to sensitive fields need elevated permission and are always audited.
+S10 — Bulk import (migration). Actor: HR/Admin. Upload a spreadsheet of existing staff. Outcome: dry-run validation report; valid rows committed, rejects listed with reasons. Edge: rows with missing references or duplicate identity are rejected, not partially imported.
+S11 — Document expiry. Actor: System. A tracked document/credential nears expiry. Outcome: reminders at 90/60/30 days to employee, manager and HR; on expiry the item is flagged and (for mandatory clinical credentials) clinical rostering is blocked. Edge: renewal uploaded creates a new version and clears the flag on verification.
+S12 — Directory search & profile view. Actor: Any permitted user. Search by name/code/department; open a profile. Outcome: results and fields rendered per role and data scope; sensitive fields masked. Edge: a Department Head searching outside their department sees no cross-department records.
+S13 — Duplicate prevention. Actor: HR (attempted). Creating a person who already exists. Outcome: the duplicate-identity guard blocks and surfaces the existing record. Edge: fuzzy match (name+DOB) warns; exact national-ID match hard-blocks.
+#H2 11. Data Model (MongoDB)
+Core HR owns the collections below. Data read together embeds; data that scales independently (history, documents) is referenced. All collections carry created_at/by, updated_at/by and is_active.
+Collections owned
+| Collection
+| Purpose
+| Key fields
+| employees
+| Canonical employee master
+| employee_id (_id), employee_code, identity{}, contact{}, employment{}, clinical{}, payroll_refs{}, lifecycle_state, is_active
+| facilities
+| Hospitals/units in the group
+| name, code, address, group_id
+| departments
+| Units within a facility
+| name, code, facility_id, parent_department_id, head_employee_id
+| designations
+| Job titles
+| name, code
+| grades
+| Bands/levels
+| name, code, rank
+| employee_history
+| Immutable change log
+| employee_id, event_type, from, to, effective_date, actor_id, timestamp
+| employee_documents
+| Document vault entries
+| employee_id, document_type, storage_key, version, verification_status, expiry_date
+| employee_credentials
+| Clinical credentials
+| employee_id, type, issuing_body, number, issue/expiry_date, verification_status, evidence_document_id
+employees document (shape)
+<" },
+"contact": { "phone": "...", "email": "...", "emergency": [ { "name": "...", "phone": "..." } ] },
+"employment": { "facility_id": "fac_1", "department_id": "dep_icu", "designation_id": "des_nurse", "grade_id": "gr_b2", "type": "permanent", "doj": "2026-02-01", "manager_id": "emp_55", "probation_end": "2026-08-01", "confirmation_date": null },
+"clinical": { "registration_no": "...", "council": "...", "specialisation": "..." },
+"payroll_refs": { "grade_band": "B2", "bank_account_enc": "]]><", "pan": "..." },
+"lifecycle_state": "active",
+"is_active": true
+}]]>Relationships. employees.employment.*_id reference facilities, departments, designations, grades, and manager_id references another employee. History, documents and credentials reference employee_id.
+Indexing
+employees: unique on employee_code; index on employment.facility_id + employment.department_id; index on lifecycle_state; text/compound index for directory search; partial unique guard on national ID hash for duplicate prevention.
+employee_history: employee_id + timestamp.
+employee_documents / employee_credentials: employee_id, and expiry_date for the expiry job.
+Integrity. Lifecycle transitions and any multi-document change (e.g. transfer writing employee + history) run inside a MongoDB transaction. Schema validation is applied at the API layer (Pydantic) and with MongoDB JSON-schema validators on critical collections.
+#H2 12. API Specification
+REST under /api/v1, JWT-authenticated, every call authorised against role + data scope. List endpoints support pagination, filtering, search and sorting. All responses use a consistent envelope and error codes.
+Endpoints
+| Method & path
+| Purpose
+| POST /employees
+| Create an employee (draft/pre-boarding)
+| GET /employees
+| List/search (filters: q, facility, department, designation, status, type; paginated)
+| GET /employees/{id}
+| Full profile (fields filtered by permission)
+| PATCH /employees/{id}
+| Update fields (core vs personal checked by permission)
+| POST /employees/{id}/activate
+| Activate after mandatory checks pass
+| POST /employees/{id}/lifecycle
+| Transition (confirm/transfer/promote/suspend/reinstate/separate) with effective date
+| GET /employees/{id}/history
+| Lifecycle & change history
+| POST /employees/{id}/change-requests
+| Employee self-update request
+| POST /change-requests/{id}/approve
+| HR approves/rejects a change request
+| POST /employees/import
+| Bulk import (multipart); dry-run + commit
+| GET /employees/{id}/documents / POST /employees/{id}/documents
+| List / upload documents
+| POST /documents/{id}/verify
+| Verify / reject a document
+| GET /employees/{id}/credentials / POST /employees/{id}/credentials
+| List / add credentials
+| POST /credentials/{id}/verify
+| Verify / reject a credential
+| GET/POST/PATCH /org/facilities · /org/departments · /org/designations · /org/grades
+| Manage org structure
+| GET /org/chart
+| Org hierarchy for the chart view
+Sample — create employee
+Sample — lifecycle transition (transfer)
+Conventions. Standard errors (VALIDATION_ERROR, DUPLICATE_IDENTITY, INVALID_TRANSITION, FORBIDDEN, NOT_FOUND); idempotency key on create and import; human references (employee_code) returned alongside internal ids; OpenAPI/Swagger auto-generated by FastAPI.
+#H2 13. Frontend Specification (React)
+The web UI is React + TypeScript, using the shared design system, React Query for server state and a form library (React Hook Form) with schema validation. Screens render per the viewer's permissions; the backend remains the authority.
+Screens
+| Screen
+| Purpose
+| Employee Directory
+| Searchable, filterable, paginated list with status chips and quick actions
+| Employee Profile
+| Tabbed view: Personal, Employment, Documents, Credentials, History
+| Create / Edit Employee
+| Multi-step form (identity → contact → employment → clinical) with validation
+| Lifecycle Action modals
+| Confirm, Transfer, Promote, Suspend, Reinstate, Separate — each with effective date & reason
+| Document panel
+| Upload, view (signed URL), verify/reject, version history, expiry badges
+| Credential panel
+| Add, verify, expiry status, evidence link
+| Org Structure admin
+| Manage facilities, departments, designations, grades; org chart view
+| Bulk Import wizard
+| Upload → dry-run report → commit → results
+| Change-request inbox (HR)
+| Approve/reject employee self-updates
+Component breakdown. EmployeeTable, EmployeeFilters, ProfileTabs, EmploymentForm, LifecycleActionModal, DocumentList/DocumentUpload, CredentialList, OrgChart, ImportWizard, ChangeRequestList — built from shared primitives (table, form fields, modal, file-upload, badge, toast).
+Form & validation behaviour
+Client-side validation mirrors backend rules (required fields, formats, reference existence) for instant feedback; the backend re-validates authoritatively.
+Dependent fields: department options filter by facility; manager picker filters by facility/department; clinical fields appear only for clinical employment types.
+Effective-date pickers on lifecycle actions; future dates schedule the change.
+Inline field errors; a summary on submit; optimistic UI avoided for lifecycle/financial actions.
+UI states (every data view)
+Loading (skeletons), empty (clear call-to-action), error (retry), partial-permission (masked fields with a lock icon), and success (toast).
+Role-based rendering. The app receives the user's permissions and renders only allowed actions; forbidden fields are masked or hidden. Hidden UI is never the security boundary — the API enforces it.
+Responsiveness & accessibility. Works on laptop and tablet widths (HR mostly desktop); keyboard navigable, labelled inputs, WCAG 2.1 AA contrast, localised dates/numbers.
+#H2 14. Backend Specification (FastAPI)
+The backend is FastAPI + Pydantic over MongoDB (Motor async driver), layered so business rules live in services, not in route handlers.
+Layers
+Routers (/employees, /org, /documents, /credentials) — thin; parse/validate input, call services, shape responses.
+Services — EmployeeService, LifecycleService, OrgService, DocumentService, CredentialService, ImportService — hold business logic and transactions.
+Repositories — data access per collection; the only layer that touches MongoDB.
+Schemas (Pydantic) — request/response models and validation; separate read models apply field masking by permission.
+Auth/RBAC middleware — resolves the user, permissions and data scope; injected into every service call.
+Events — an event publisher (to a queue / outbox) for inter-module notifications.
+Core business logic
+Employee create/activate — validate references, run the duplicate-identity guard, generate employee_id; on activation generate employee code, create the login, verify mandatory documents/credentials, set state Active, emit events.
+LifecycleService — a state machine enforcing allowed transitions (Section 6); each transition writes employee_history and emits an event, all in one transaction; supports effective-dated (scheduled) changes.
+Field-level permission — read models mask sensitive fields; write guards block core-field edits by non-HR and route self-edits to change requests.
+ImportService — streaming CSV parse, per-row validation, dry-run report, then transactional commit of valid rows with a reject list.
+Validation layer. Pydantic validates shape/types at the edge; services enforce business rules (uniqueness, reference existence, transition legality, gating). Backend validation is authoritative; the same rules are mirrored client-side for UX only.
+Background jobs (Celery). Document/credential expiry scanner (daily) raising reminder and expiry events; scheduled (effective-dated) lifecycle changes applied on their date; bulk-import processing for large files; async notification dispatch.
+Transactions & integrity. Multi-document writes (transfer = employee + history; activation = employee + code + login) use MongoDB transactions. Writes are idempotent where retried (create, import, activation) using idempotency keys.
+Events emitted. employee.created, employee.activated, employee.updated, employee.transferred, employee.promoted, employee.confirmed, employee.suspended, employee.separated, document.verified, document.expiring, credential.verified, credential.expiring, credential.expired (consumers in Section 15).
+#H2 15. Inter-Module Integration
+Core HR is the hub: every other module resolves an employee and their organisation from here and reacts to Core HR events. No module keeps its own copy of identity, department, grade or reporting line.
+What each module consumes from Core HR
+| Module
+| Reads
+| Reacts to events
+| Payroll
+| employee, grade/band, employment type, bank refs
+| activated, promoted, confirmed, separated
+| Attendance
+| employee, department, facility (geo-fence), manager
+| activated, transferred, suspended
+| Shifts & Roster
+| employee, department, designation, credential status
+| activated, transferred, credential.expired
+| Leave
+| employee, department, reporting manager
+| activated, transferred, separated
+| Recruitment & Onboarding
+| writes a hired candidate into Core HR to create the record
+| produces the create
+| Performance
+| employee, manager, designation
+| confirmed, promoted
+| Compliance
+| credential & document status
+| document/credential expiring & expired
+| ESS / Mobile App
+| self profile, documents, credentials
+| activated (login), updated
+Contract. Downstream modules reference employee_id only and treat Core HR as the single source of truth, subscribing to the events in Section 18. Recruitment is the one module that writes back — it hands a hired candidate to Core HR, which then owns the record.
+#H2 16. Business Rules & Validations
+These are the authoritative rules the backend enforces. They are numbered for reference from test cases (Section 21).
+One canonical identity. Exactly one active employee record per person; employee_id is immutable for the life of the record and across rehire.
+Employee code. Unique, generated by the configured pattern at activation, never reused, never edited after assignment.
+Mandatory fields. Name, DOB, gender, facility, department, designation, grade, employment type, date of joining and reporting manager (except the top of the hierarchy) are required before activation.
+Reference integrity. facility/department/designation/grade/manager must exist and be active; a department must belong to the selected facility; a manager must be an active employee.
+Duplicate guard. Exact national-ID match hard-blocks creation; a fuzzy match on (name + DOB + phone) warns and offers the existing record or rehire.
+No hard delete. Records are deactivated/soft-deleted only; history is always retained.
+Lifecycle legality. Only transitions defined in the state machine (Section 6) are allowed; an illegal transition returns INVALID_TRANSITION.
+Effective dating. Transfers, promotions and other dated changes take effect on their effective date; future-dated changes are scheduled, not applied immediately.
+Clinical gating. A clinical employment type cannot be activated without a Verified mandatory registration/licence; an expired mandatory credential flags the employee and can block clinical rostering.
+Field-level permission. Core employment fields are HR-editable only; employee self-edits of personal fields require HR approval; sensitive fields (bank, national ID) are masked and excluded from list responses.
+Document rules. Allow-listed types and size; private storage; signed-URL download; re-upload creates a new version; prior versions retained.
+Audit everything. Create, update, lifecycle change, verification, download and export are written to the audit log with actor, timestamp and before/after.
+Transactional changes. Any change touching more than one document (e.g. transfer, activation) commits atomically or not at all.
+Policy-dependent values are configured, not assumed. Probation length, notice period, code pattern and retention come from Company Administration — the module does not hard-code them.
+#H2 17. Security, Privacy & Audit
+Core HR holds the most sensitive personal data in the system, so protection is built into the data model and every API.
+Sensitive data handling
+Encrypted at rest for national ID and bank account (field-level encryption/tokenisation); these are never returned in list APIs and are masked (****) except to permitted roles on the single-record view.
+PII minimisation — only fields the hospital needs are collected; optional fields are clearly optional.
+Passwords/logins are handled by the Auth module; Core HR stores no credentials-to-systems.
+Access control
+Every read/write/download checks permission + data scope in the backend (Section 3). Department Heads are confined to their sub-tree; employees to self + directory fields.
+Document and credential files are served only via short-lived signed URLs; direct storage access is blocked.
+Audit trail
+Every create, update, lifecycle transition, verification, download and export writes an audit entry: actor, action, entity, before/after (for field changes), timestamp and IP.
+employee_history is the business-level audit of the employee journey; the system audit log is the security-level record. Both are immutable and exportable for compliance.
+Privacy & retention
+Aligns with applicable regulation (HIPAA-style safeguards, GDPR, DPDP/DISHA): lawful basis, access rights, minimisation and retention limits.
+Retention and deletion are policy-driven; separated employees are retained (not deleted) for the legally required period, then handled per policy via soft archival.
+Logging. No secrets, full national IDs or full bank numbers are ever written to application logs.
+#H2 18. Notifications & Events
+Core HR raises domain events (consumed by other modules) and user notifications (sent via the shared notification service over in-app/email/SMS/push).
+Events (for other modules)
+| Event
+| Raised when
+| Main consumers
+| employee.created
+| A record is created
+| Recruitment (close-out), Audit
+| employee.activated
+| Employee activated, code + login issued
+| ESS/Mobile, Payroll, Attendance
+| employee.updated
+| Core/profile fields change
+| Payroll, Attendance, Directory
+| employee.transferred
+| Transfer effective
+| Attendance (geo-fence), Shifts, Reporting
+| employee.promoted
+| Grade/designation change effective
+| Payroll (band), Performance
+| employee.confirmed
+| Probation confirmed
+| Payroll, Performance
+| employee.suspended
+| Suspension applied
+| Attendance, Shifts, Access
+| employee.separated
+| Separation completed
+| Payroll (F&F), Access revoke, Shifts
+| document.expiring / credential.expiring
+| Lead-time before expiry
+| Compliance
+| credential.expired
+| Mandatory credential lapses
+| Shifts (rostering gate), Compliance
+User notifications
+| Notification
+| Recipients
+| Channels
+| Welcome / login created
+| New employee
+| Email, in-app
+| Change request pending
+| HR approver
+| In-app, email
+| Change request decided
+| Requesting employee
+| In-app, push
+| Probation confirmation due
+| HR, manager
+| In-app, email
+| Document/credential expiring
+| Employee, manager, HR
+| In-app, email, push
+| Transfer/promotion effective
+| Employee, old & new manager
+| In-app, email
+Delivery. Notifications are dispatched asynchronously (background jobs) with a dedupe key so each recipient/event is sent once; failures are retried safely. Templates and channel preferences are configured in Company Administration.
+#H2 19. Reports & Exports
+Core HR provides the workforce reports HR and leadership need. All reports respect role data scope and are exportable to Excel/PDF/CSV; large exports run as background jobs and are audited.
+| Report
+| Content
+| Key filters
+| Employee directory
+| Active staff with code, designation, department, facility, contact
+| facility, department, designation, status
+| Headcount summary
+| Counts by facility/department/designation/grade/employment type
+| facility, department, period
+| Joiners & leavers
+| New hires and separations over a period
+| period, facility, department
+| Lifecycle status
+| Current state distribution (probation, confirmed, suspended, on-notice)
+| facility, department
+| Probation due
+| Employees whose probation ends soon
+| lead time, facility
+| Document status
+| Missing/pending/verified/expired documents per employee
+| document type, status
+| Credential expiry
+| Clinical credentials expiring/overdue
+| lead time (30/60/90), facility, department
+| Org chart / structure
+| Reporting hierarchy, department tree
+| facility, root node
+| Demographics
+| Age/gender/tenure/qualification distribution
+| facility, department
+| Audit extract
+| Changes to employee records for a date range
+| entity, actor, date range
+Behaviour. Interactive filters and drill-down; scheduled reports can be emailed to stakeholders; every export is logged with who exported what and when. Headcount and expiry reports also surface on the role dashboards (owned by the Reports module, fed by Core HR data).
+#H2 20. Edge Cases & Error Handling
+Expected behaviour for the tricky cases, so the implementation is unambiguous.
+| Case
+| Expected handling
+| Duplicate identity (exact national ID)
+| Hard block create; return DUPLICATE_IDENTITY with the existing record reference
+| Possible duplicate (name + DOB match)
+| Warn, show candidate record, offer “view / rehire”; allow override with reason (audited)
+| Missing mandatory field at activation
+| Block activation; list exactly which fields/documents/credentials are missing
+| Invalid lifecycle transition
+| Reject with INVALID_TRANSITION; never partially apply
+| Concurrent edits to one record
+| Optimistic concurrency (version/updated_at check); second writer gets a conflict and re-loads
+| Reference deleted/deactivated while in use
+| Block deactivating a department/designation/grade that active employees reference; require reassignment first
+| Manager cycle (A reports to B reports to A)
+| Reject; reporting lines must be acyclic
+| File upload fails / wrong type / too large
+| Reject with a clear message; no partial document record created
+| Expired mandatory credential
+| Flag employee; block clinical rostering (via Shifts); allow non-clinical duties per policy
+| Future-dated transfer/promotion
+| Schedule; apply on the effective date via the scheduler; show as “scheduled” until then
+| Rehire of a separated employee
+| Link to existing employee_id as a new spell; do not create a second identity
+| Bulk import with mixed valid/invalid rows
+| Commit valid rows, reject invalid with per-row reasons; never half-import a single row
+| Permission denied
+| FORBIDDEN with no data leakage; the UI hides the action too
+| Downstream event delivery fails
+| Outbox + retry; events are eventually delivered; consumers are idempotent
+Principle. Fail closed and explain. Errors return a stable code and a human-readable message; nothing sensitive leaks in errors or logs; no operation leaves the record in a half-updated state.
+#H2 21. Acceptance Criteria & Test Scenarios
+Given/When/Then checks per feature area, including negative and permission tests. These map to the business rules (Section 16) and scenarios (Section 10).
+Employee Master
+Given valid mandatory data, when HR creates an employee, then employee_id is generated and the record is in pre-boarding (Rule 1, 3).
+Given an existing national ID, when HR tries to create the same person, then creation is blocked with DUPLICATE_IDENTITY (Rule 5).
+Given an employee viewing their own profile, when they open it, then bank/national ID are masked and no other employee's sensitive data is returned (Rule 10).
+Lifecycle
+Given an active clinician with an unverified licence, when activation is attempted, then it is blocked listing the missing credential (Rule 9).
+Given a confirmed employee, when an illegal transition is requested, then it returns INVALID_TRANSITION and nothing changes (Rule 7).
+Given a future-dated transfer, when the effective date arrives, then the scheduler applies it and writes history (Rule 8).
+Org structure
+Given a department with active employees, when an admin tries to deactivate it, then it is blocked until employees are reassigned (Rule 4).
+Given a manager assignment that would create a cycle, when saved, then it is rejected.
+Documents & credentials
+Given a disallowed file type, when uploaded, then it is rejected with a clear message and no record is created (Rule 11).
+Given a credential 30 days from expiry, when the daily job runs, then the employee, manager and HR receive one reminder each (Rule 12, Section 18).
+Permissions
+Given a Department Head, when they search employees, then only their department's staff are returned (Section 3).
+Given an employee, when they call an HR-only endpoint, then FORBIDDEN is returned (Rule 10).
+Integration
+Given an activated employee, when employee.activated fires, then ESS login works and Payroll/Attendance can resolve the employee (Section 15).
+QA coverage. Positive, negative, permission, boundary (dates, sizes), concurrency and idempotency tests are required; no critical/high defects open at module sign-off.
+#H2 22. Assumptions & Open Questions (Confirm)
+Items the HR/business owner must confirm before the policy-dependent logic is implemented. Development of the record, org, document and API scaffolding can begin in parallel.
+Employee-code format — pattern, per-facility vs group-wide sequence, and whether it changes on transfer.
+Employment types — the exact list (permanent, contract, visiting consultant, locum, intern, outsourced…) and which policies each enables.
+Lifecycle states — confirm the exact state names and allowed transitions (Section 6) and who can initiate/approve each.
+Probation & notice — default probation length and notice period per grade/type.
+Mandatory documents & credentials — the required set per employment type, and which gate activation vs rostering.
+Duplicate rule — which fields define a duplicate (national ID alone, or name+DOB+phone) and the override policy.
+Transfer effect — whether a transfer changes employee code, and how retro/forward effective dating is handled.
+Rehire policy — how prior records, documents and tenure are treated on rehire.
+Suspension payroll treatment — paid/unpaid and access rules during suspension.
+Access revocation timing — when login/clinical access is disabled on separation, and final-settlement dependency.
+Data residency & retention — hosting jurisdiction and retention periods per record type.
+Org depth — whether departments nest (sub-departments/units) and how deep.
+This is Module 1 of the series. The same structure (overview → scope → roles → features → scenarios → data → API → frontend → backend → integration → rules → security → events → reports → edge cases → tests → open questions) will be used for each subsequent module.
+","complete":true},"frame":{"slug":"4f41e5aa-2256-4a8d-a7eb-717376cd781f","url":"https://claude.ai/artifact/AnecXWV3paDhqdSLLmq8k6","artifactUrl":"https://claude.ai/artifact/AnecXWV3paDhqdSLLmq8k6"}}
+This doc takes suggestions. Rewording what is already here ("tighten", "improve", "review", "clean up", "this is clunky") → lay the changes in the doc as suggestions: guide( items = ["topic.index", "topic.suggestions"] ) first. Small fixes met on the way (a typo) go in as suggestions with them. The same when asked to suggest, propose or mark up, when the person wants to look before it goes in, and for a question that invites changes ("Any suggestions?", "What would you change?"): suggestions in the doc on this reply, not a list in chat and not comments. An ask for only an exact fix (a typo, a stated fact), new content, a delete or a move → save the edit as usual; the same in a doc you made in this chat, for a rewrite of the whole doc, when told to edit directly, and on an unattended run. While the person is in Suggesting mode, lay it as a suggestion. The person tells you in chat to go ahead with suggestions you laid on an earlier reply ("go ahead", "do the second one") → accept the ones they mean (topic.suggestions), rather than write the change again. Any other question about the doc → answer in chat.

@@ -1,0 +1,579 @@
+{"verdict":"allow","rev":23,"data":{"rev":23,"xml":"
+#H1 Hospital HRMS — Module 11: Reports, Analytics & Dashboards
+#H3 Developer Specification
+Prepared by Krishns ·
+Part of the Hospital HRMS documentation set. This module is the read-only reporting and insight layer over all other modules; it owns no transactional data and inherits each module's access rules.
+#H2 1. Module Overview
+The Reports, Analytics & Dashboards module is the read-only insight layer of the Hospital HRMS. It does not own transactional data and runs no module's business logic; instead it reads across every other module — Core HR, Payroll, Attendance, Attendance Devices & Kiosks, Flexible Shift & Roster, Leave, Company Administration, Recruitment & Onboarding, Performance, and the Employee Self-Service app — and turns that data into role dashboards, standard operational reports, statutory/compliance reports, a self-service report builder, and scheduled distribution.
+It serves four needs:
+At-a-glance operations — each role lands on a dashboard of the KPIs that matter to them (headcount, attendance, roster coverage, leave liability, overtime, open requisitions, appraisal progress), with drill-down into the owning module.
+Standard reporting — a governed catalog of ready-made reports that HR, managers and finance run with parameters and export.
+Statutory & compliance reporting — certified, locked-template outputs (payroll statutory files, licence/credential expiry, mandatory-training compliance) whose figures reconcile exactly to the source.
+Self-service analytics — an ad-hoc builder over a governed semantic layer so power users answer new questions without raw database access.
+Design principles. One source of truth per domain — every figure here reconciles to the module that owns it; RBAC is inherited, never widened (a user sees in a report only what they may see in the source module, scoped by facility/department); reporting load is isolated from live operations via a read replica / warehouse and caching; and compliance outputs are version-controlled and auditable. This module is the counterpart to [[hospital-hrms-project]]'s other specs and should be read alongside them.
+#H2 2. Scope
+In scope
+Role-based dashboards with KPI tiles, charts, filters and drill-down into the source module.
+Standard operational reports across all domains (headcount, attendance, leave, overtime, roster coverage, recruitment, performance, turnover, payroll summaries).
+Statutory & compliance reports on locked, certified templates (statutory payroll outputs, licence/credential expiry, mandatory-training compliance, audit/regulatory returns).
+Ad-hoc report / query builder over a governed semantic layer (datasets, fields, filters, grouping, aggregation) with save/share.
+Scheduling, export & distribution — scheduled runs, PDF/Excel/CSV export, email/portal delivery, distribution lists, bursting by facility/manager, retention of generated outputs.
+Governance — row/column-level security, data scoping, PII masking, and an audit of who ran or exported what.
+A reporting data store (read replica / warehouse / semantic layer) and caching to isolate reporting load from live operations.
+Out of scope
+Source-of-truth data entry or editing — all figures come from the owning modules; nothing is created or corrected here.
+Module business logic — payroll calculation, accrual, attendance validation, etc. stay in their modules; this module only reads the results.
+Replacing an enterprise BI platform — the built-in capability covers HRMS needs; an external BI tool, if adopted, consumes the same governed semantic layer rather than the raw stores.
+Ad-hoc raw SQL / direct database access for end users — all self-service goes through the governed semantic layer.
+Long-term data warehousing for non-HR domains — only HRMS data is in scope.
+Boundary rule. If a number can be seen in a module's own screen, this module can report on it under the same permissions; it never surfaces data a user could not already access.
+#H2 3. Roles & Permissions
+Access is inherited from the source modules and scoped, never defined afresh here. A report applies the same facility/department scope and field-level visibility the user already has, then the reporting layer adds row/column-level security on top.
+| Role
+| Dashboards
+| Reports they can run
+| Data scope
+| Employee
+| Personal dashboard (my attendance, leave balance, payslip, goals)
+| Own records only
+| Self
+| Manager / Team Lead
+| Team dashboard (attendance, roster coverage, leave, pending approvals, appraisal progress)
+| Team operational reports
+| Own team / reporting line
+| Department / Facility Head
+| Department dashboard (headcount, turnover, overtime, coverage)
+| Departmental reports
+| Own department(s)/facility
+| HR Officer / HR Admin
+| HR operations dashboard
+| Core HR, leave, recruitment, performance, turnover reports
+| Assigned facilities
+| Payroll Officer
+| Payroll dashboard (cost, variance, statutory)
+| Payroll summaries & statutory outputs
+| Payroll groups in scope
+| Compliance Officer
+| Compliance dashboard (licence/credential expiry, mandatory-training status)
+| Compliance & audit reports
+| Facilities in scope
+| Facility Admin
+| Facility operations dashboard
+| All facility reports
+| Own facility
+| Super Admin / HR Head
+| Organisation dashboard
+| All reports, all facilities; report-builder & schedule admin
+| All facilities
+| Report Author (power user)
+| —
+| Build/save/share ad-hoc reports within their data scope
+| As granted
+Permission mechanics
+Row-level security: every query is filtered by the user's facility/department/reporting-line scope before aggregation.
+Column-level security & PII masking: sensitive fields (salary, bank, national ID, health-adjacent data) are shown only to roles permitted in the source module, and masked otherwise.
+No privilege escalation: aggregation never reveals an individual value a user could not open directly; small-cohort results may be suppressed per policy.
+Export & schedule rights are separate grants — a user may view a report on screen yet not be allowed to export or schedule it.
+Audit: who ran, viewed, exported or scheduled which report (with parameters and scope) is logged to the shared audit service in [[hospital-hrms-project]]'s Company Administration module.
+#H2 4. Key Concepts
+| Concept
+| Meaning
+| Dashboard
+| A role-scoped page of tiles and charts the user lands on; composed of widgets, refreshed on a cadence.
+| Widget / Tile
+| A single visual on a dashboard — a KPI number, trend line, bar/donut chart, or small table — bound to one metric and filter set.
+| KPI / Metric
+| A named, defined measure (e.g. headcount, attendance rate, overtime hours, leave liability) with an exact calculation in the semantic layer, so every report computes it identically.
+| Dimension
+| An axis to slice a metric by — facility, department, role, grade, time period, shift, employment type.
+| Semantic layer / Dataset
+| The governed model that maps raw module data to business-friendly metrics and dimensions, with security and definitions baked in; everything — dashboards, standard and ad-hoc reports — reads through it.
+| Standard report
+| A pre-built, catalogued report with defined columns and parameters, maintained centrally.
+| Compliance / statutory report
+| A locked-template report whose layout and figures are certified and version-controlled for regulators or auditors.
+| Ad-hoc report
+| A user-built report over the semantic layer (fields, filters, grouping, aggregation) that can be saved and shared within the author's scope.
+| Filter / Parameter
+| Run-time inputs (date range, facility, department, status) that narrow a report or dashboard.
+| Drill-down
+| Navigating from an aggregate to its detail, and ultimately into the source module's own screen (scope permitting).
+| Snapshot
+| A point-in-time capture of a metric or report (e.g. month-end headcount) stored so historical figures never change.
+| Scheduled run
+| A report executed automatically on a schedule, producing a generated output.
+| Generated output
+| A rendered artifact (PDF/Excel/CSV) from a run, retained per policy and delivered to recipients.
+| Distribution list / Bursting
+| The recipients of a scheduled report; bursting splits one definition into per-facility or per-manager outputs, each scoped to that recipient.
+| Reconciliation
+| The guarantee that a figure here equals the owning module's own figure for the same parameters.
+#H2 5. Feature Area A — Role-based Dashboards
+Every user lands on a dashboard built for their role, showing the KPIs they act on, each tile scoped to what they may see and clickable through to detail.
+What a dashboard contains
+KPI tiles — a single number with trend and comparison (e.g. Headcount 1,248 ▲ 12 vs last month, Attendance 96.2%, Open requisitions 18, Overtime 412 hrs).
+Charts — trend lines, bar/column comparisons, donuts for composition (e.g. headcount by department, leave by type, roster coverage by ward).
+Watch/alert tiles — items needing attention (licences expiring soon, uncovered shifts, pending approvals, failed punches).
+Mini-tables — top-N lists (e.g. departments over overtime budget, employees with credentials expiring).
+Representative dashboards
+Employee: my attendance this month, leave balance, latest payslip, my goals/tasks.
+Manager: team attendance & lateness, roster coverage and gaps, leave calendar, pending approvals, appraisal progress.
+HR: headcount & movement, turnover, recruitment funnel, probation due, training compliance.
+Payroll: payroll cost and variance, statutory liabilities, overtime cost, exceptions.
+Compliance: licence/credential expiry buckets, mandatory-training status, audit findings.
+Facility/Org head: multi-facility headcount, coverage, cost, turnover and compliance side by side.
+Behaviour
+Scope-aware: each tile is filtered by the user's facility/department/reporting line before any aggregation.
+Drill-down: click a tile or chart segment to the underlying report, then into the source module record (permission permitting).
+Global filters: period, facility and department selectors re-scope the whole dashboard at once.
+Personalisation: users can reorder/hide tiles and set a default facility/period; admins define the role template and which tiles are mandatory.
+Refresh & freshness: tiles show a last-updated marker; near-real-time metrics refresh frequently, heavy ones are served from cache/snapshots with a stated cadence.
+Responsive: the same dashboards render on web and in the mobile app (condensed tile list on phones).
+#H2 6. Feature Area B — Standard Operational Reports
+The standard catalog is a governed set of ready-made reports covering every domain, each with defined columns, parameters and export. They are maintained centrally so figures stay consistent and reconcile to the source.
+Representative standard reports
+Core HR: headcount & movement, joiners/leavers, org/position report, employee directory, document status.
+Attendance: daily/period attendance register, lateness & early-out, absence, overtime hours.
+Leave: leave balances & liability, applications & approvals, leave calendar, encashment.
+Shifts & Roster: published roster, coverage & gaps, shift differentials, swap log.
+Payroll: payroll summary, cost by department, variance vs last run, overtime cost.
+Recruitment: requisition status, pipeline/funnel, time-to-fill, source effectiveness.
+Performance: appraisal progress, rating distribution, probation due, training completion.
+Turnover & workforce: attrition rate, tenure distribution, grade/role mix.
+How they run
+Parameters: date range, facility, department, employment type, status — pre-filtered to the user's scope.
+Presentation: sortable, paginated tables with subtotals and grouping; a chart view where useful.
+Drill-down: from a summary row to detail, and into the source module record (scope permitting).
+Export: PDF/Excel/CSV, subject to the user's export rights; large results run as async jobs.
+Reporting architecture. Standard reports — and everything else in this module — do not query the live operational databases. Source modules sync read-only into a reporting data store and governed semantic layer (where metrics, dimensions and row/column security are defined once); the report engine queries that layer, caches results, runs heavy jobs asynchronously, and renders dashboards and exports. This isolates reporting load from live operations and guarantees one consistent definition of every metric.
+#H2 7. Feature Area C — Statutory & Compliance Reports
+Compliance reports carry legal and audit weight, so they are treated differently from operational ones: locked templates, certified figures, version control, and an audit trail. Their layouts are fixed to what a regulator or auditor expects and cannot be altered by end users.
+Representative compliance / statutory reports
+Payroll statutory outputs — statutory deduction and contribution returns, tax statements, and the bank/disbursement files, in the exact formats the authorities require.
+Licence & credential expiry — clinical licences, registrations and certifications by status bucket (valid / expiring / expired), by facility and department, sourced from Document & Compliance ([[hospital-hrms-project]] Module 12).
+Mandatory-training compliance — completion and expiry of mandatory clinical and safety training per role, flagging gaps that affect fitness to work.
+Working-time & roster compliance — rest-period, consecutive-nights and hour-cap adherence from Shifts, for labour-law and patient-safety audits.
+Audit & regulatory returns — workforce composition, accreditation and inspection packs assembled from multiple modules.
+Controls that make them trustworthy
+Locked templates: the report definition (columns, calculations, layout) is fixed and change-controlled; users supply only the period/scope parameters.
+Certified figures: every number reconciles exactly to the owning module for the same parameters; a run records the source versions used.
+Versioning & effective dating: when a statutory format changes, a new template version is published with an effective date; past outputs remain reproducible on the version in force at the time.
+Snapshots: period-end figures are snapshotted so a re-run of a closed period returns identical results.
+Sign-off & distribution: certain reports require a named sign-off (e.g. payroll/compliance officer) before release; releases and recipients are recorded.
+Full audit: who generated, certified, exported and distributed each compliance output is logged to the shared audit service.
+Boundary. This module formats and certifies compliance data; the underlying rules and calculations (statutory rates, accrual, expiry logic) remain in the owning modules.
+#H2 8. Feature Area D — Ad-hoc Report / Query Builder
+For questions the standard catalog doesn't answer, power users build their own reports — but only through the governed semantic layer, never raw SQL or direct database access. The builder exposes business-friendly datasets, so security and metric definitions are enforced automatically.
+Building a report
+Pick a dataset — a governed subject area (e.g. Attendance, Leave, Headcount, Payroll cost) that already carries its metrics, dimensions and security.
+Choose fields — drag dimensions (facility, department, role, period) and measures (count, hours, cost) into rows/columns.
+Filter — add conditions (date range, status, employment type); the user's scope filters are always applied on top.
+Group & aggregate — sum, average, count, min/max, with subtotals and grouping.
+Visualise — table or a simple chart; choose sort and top-N.
+Save & share — save privately, or share with roles/users within the author's data scope; shared reports re-apply each viewer's own scope.
+Governance of self-service
+Semantic layer only: fields are curated; raw tables, internal keys and ungoverned joins are not exposed.
+Security travels with the data: row/column security and PII masking apply to ad-hoc reports exactly as to standard ones — a user cannot build their way to data they can't see.
+Scoped sharing: sharing a report never shares data; each viewer sees only their own scope when they open it.
+Promotion path: a useful ad-hoc report can be promoted by an admin into the standard catalog (reviewed, named, documented).
+Guardrails: query cost limits, row caps and async execution protect the reporting store from runaway queries.
+Who gets it. The builder is granted to report authors / power users (HR analysts, facility admins, compliance, payroll); ordinary employees and managers consume dashboards and standard reports rather than build.
+#H2 9. Feature Area E — Scheduling, Export & Distribution
+Many reports need to reach people on a cadence without anyone opening the system. Any standard, compliance or saved ad-hoc report can be scheduled to run and be delivered automatically.
+Scheduling
+Cadence: on a recurring schedule (daily, weekly, monthly, period-end) or one-off, with the report's parameters and scope fixed at schedule time.
+Run as scope: a schedule runs under a defined owner's permissions; delivered outputs respect each recipient's scope when bursting is used.
+Async execution: scheduled and heavy runs execute on background workers so they never block interactive use.
+Export formats
+PDF for formatted, print-ready reports (board packs, compliance returns).
+Excel for analysis, with grouping/subtotals preserved.
+CSV for downstream systems and bulk data.
+Export is gated by the user's export rights; sensitive exports may be watermarked and are always audited.
+Distribution
+Delivery channels: secure email (link or attachment per policy) and the in-portal My Reports area; the mobile app surfaces delivered outputs the user is entitled to.
+Distribution lists: named recipient groups (e.g. facility heads, payroll team) maintained with the report.
+Bursting: one definition produces many scoped outputs — e.g. an attendance report bursts into one file per facility, each sent only to that facility's manager, each containing only that facility's data.
+Retention: generated outputs are stored for a configured retention window, then purged; compliance outputs follow their own longer retention.
+Delivery tracking: every run records success/failure per recipient; failures raise a notification and can be retried.
+Example. A Monthly Board Pack is scheduled for period-end: it runs after payroll close, renders to PDF, and is emailed to the leadership distribution list; a Licence Expiry report bursts weekly to each facility's compliance lead with only their facility's expiring credentials.
+#H2 10. Key Scenarios
+Scenario 1 — HR reviews headcount and drills to a person. An HR officer opens the HR dashboard, scoped to their facilities. The Headcount tile shows 1,248 with a month-on-month trend; they click by department and see a bar chart, notice Nursing is down, drill into the joiners/leavers detail, then open an individual leaver's record in Core HR (their scope permits it). Every number matches Core HR exactly.
+Scenario 2 — Manager runs a team attendance report. A ward manager opens the Team Attendance standard report, picks last month and their ward (scope pre-limits the facility), and gets a register with lateness and overtime subtotals. They export to Excel (they have export rights) and drill one row into the Attendance record to see the punches.
+Scenario 3 — Compliance officer checks licence expiry. The compliance officer runs the Licence & Credential Expiry compliance report for their facilities. Results are bucketed valid / expiring-soon / expired, sourced from Document & Compliance. They schedule it to burst weekly to each facility lead and sign off this month's snapshot.
+Scenario 4 — Payroll exports a statutory file. After payroll close, a payroll officer opens the statutory output (a locked template) for the period, which reconciles exactly to the payroll run. They generate the authority-format file, it requires their sign-off, and the release is audited; a re-run of the closed period returns identical figures from the snapshot.
+Scenario 5 — Scheduled board pack. A Monthly Board Pack schedule fires at period-end, runs on a background worker after payroll close, renders to PDF, and emails the leadership distribution list. One recipient's delivery fails; the system flags it and retries, and the run log shows per-recipient status.
+Scenario 6 — Analyst builds an ad-hoc report. An HR analyst needs overtime by role across two facilities. They open the builder, pick the Attendance dataset, drag role and facility as dimensions and overtime hours as the measure, filter to last quarter, and save it. They share it with the two facility heads; each opens it and sees only their own facility's data, because scope re-applies per viewer.
+Scenario 7 — Permission changes mid-use. A manager who moves teams loses access to their old team. Their saved reports and dashboard tiles for that team return no rows on next run, and drill-downs into those records are refused — the reporting layer re-checks scope on every execution.
+#H2 11. Data Model
+This module owns only metadata and generated artifacts — the definitions of dashboards, reports, schedules and the record of runs. The actual figures live in the reporting store / semantic layer synced read-only from the source modules; nothing transactional is stored or edited here.
+MongoDB collections owned by this module
+| Collection
+| Purpose
+| Key fields
+| dashboards
+| Role/user dashboard definitions
+| _id, role, owner, name, widgets[], layout, is_template, scope_rules
+| widgets
+| Tile/chart definitions on a dashboard
+| _id, dashboard_id, type (kpi/chart/table/alert), metric, dimension, filters, viz, refresh
+| report_definitions
+| Standard, compliance and saved ad-hoc reports
+| _id, code, name, category (standard/compliance/adhoc), dataset, columns[], params[], locked, version, effective_from, owner, shared_with[]
+| datasets
+| Governed semantic models
+| _id, name, subject_area, metrics[], dimensions[], source_mapping, security_rules, pii_fields[]
+| scheduled_reports
+| Schedules for runs/distribution
+| _id, report_id, cadence, params, run_as, burst_by, distribution_list_id, formats[], next_run, active
+| report_runs
+| Execution log of every run
+| _id, report_id, schedule_id?, params, requested_by, status, started_at, finished_at, row_count, source_versions, error?
+| generated_outputs
+| Rendered artifacts from runs
+| _id, run_id, format, storage_ref, size, scope, retain_until, watermark?
+| distribution_lists
+| Named recipient groups
+| _id, name, members[] (users/roles), facility_scope
+| report_snapshots
+| Point-in-time certified figures
+| _id, report_id, period, data_ref, certified_by?, certified_at?, template_version
+| report_audit
+| Who ran/viewed/exported/distributed what
+| _id, actor, action, report_id, params, scope, at, output_id?
+Reporting store (read-only, not owned here)
+A read replica / warehouse holds synced copies of module data; the semantic layer (datasets) maps it to governed metrics, dimensions, and embedded security.
+Snapshots capture period-end values (e.g. month-end headcount, closed payroll) so historical and compliance figures are immutable and reproducible.
+Money is carried as exact decimals (consistent with Payroll's Decimal128); periods and timezones are normalised at sync.
+Indexes. report_runs on (report_id, started_at) and status; scheduled_reports on next_run + active; generated_outputs on retain_until (purge) and run_id; report_audit on (actor, at) and (report_id, at); report_snapshots on (report_id, period) unique.
+#H2 12. API Design
+FastAPI endpoints under /api/v1/reporting. All are read-oriented (except CRUD on definitions/schedules the user owns); every call carries the user's identity, and scope is enforced server-side before any query. Long-running reports return a job handle and are polled or pushed on completion.
+Dashboards
+GET /dashboards — dashboards available to the user (role template + personal).
+GET /dashboards/{id} — definition with widgets and layout.
+GET /dashboards/{id}/widgets/{wid}/data?period=&facility=&dept= — computed tile/chart data, scoped.
+PUT /dashboards/{id} — save personalisation (reorder/hide tiles, defaults).
+Reports
+GET /reports?category=standard|compliance|adhoc — catalog the user may run.
+GET /reports/{id} — definition, parameters and column metadata.
+POST /reports/{id}/run — run with {params, scope, format?}; small results return inline, large ones return {job_id}.
+GET /reports/jobs/{job_id} — job status; on success returns data or an output_id.
+GET /outputs/{output_id} — download a generated artifact (format per request), export-right checked.
+Ad-hoc builder
+GET /datasets / GET /datasets/{id} — governed datasets with available metrics/dimensions (already security-filtered).
+POST /reports/adhoc/preview — validate + preview a built query (capped rows).
+POST /reports/adhoc / PUT /reports/adhoc/{id} — save a built report; POST /reports/{id}/share — share within scope.
+Scheduling & distribution
+GET|POST|PUT|DELETE /schedules — manage schedules (cadence, params, burst, formats, distribution list).
+GET /schedules/{id}/runs — run history with per-recipient delivery status.
+GET|POST|PUT /distribution-lists — manage recipient groups.
+Conventions
+Async jobs: heavy/scheduled runs execute on Celery workers; clients poll jobs/{id} or receive a report-ready notification.
+Pagination & caps: list and detail results are paginated; row caps and query-cost limits protect the store.
+Scope & masking: every response is filtered to the caller's scope; masked columns are omitted or redacted server-side — never sent then hidden.
+Errors: 403 for scope/export denial, 404 for out-of-scope ids, 409/422 for invalid builder queries, 413/202+job for oversized results.
+Audit: every run/export/distribute writes to report_audit.
+#H2 13. Frontend (React / React Native)
+The web app (React) carries the full experience; the mobile app (React Native, via the ESS module) surfaces the user's role dashboard and key personal/team reports.
+Key screens
+Dashboard canvas — a responsive grid of KPI tiles, charts and alert/mini-table widgets; global period/facility/department filters re-scope the page; tiles show a last-updated marker and a loading state while computing.
+Report viewer — a parameter panel (date range, facility, department, status) then a sortable, paginated, groupable table with subtotals and an optional chart; drill-down links; export buttons gated by rights.
+Ad-hoc builder — pick a dataset, drag dimensions/measures into rows/columns, add filters, choose aggregation and visual, live-preview (capped), then save/share.
+Schedule manager — create/edit schedules (cadence, params, formats, bursting, distribution list) and view run history with per-recipient delivery status.
+My Reports — delivered and saved outputs, with download and re-run.
+UX principles
+Charts and tables as one system — consistent, accessible chart styling (color-blind-safe palette, legends, axis labels), light/dark themes; numbers right-aligned, currency and percentages formatted consistently.
+Progressive loading — each widget loads independently so a slow tile never blocks the dashboard; skeletons while computing; cached values shown with a refresh affordance.
+Drill-down is obvious — clickable aggregates are visibly interactive and deep-link into the owning module.
+Scope made visible — the active facility/department/period scope is always shown, so a user knows what the numbers cover.
+Export honesty — export/schedule controls are hidden or disabled when the user lacks the right, with a tooltip explaining why.
+State & performance
+Server-driven data via the reporting API; client caches recent widget results with the freshness window; large reports run as async jobs with progress and a ready notification.
+Virtualised tables for big result sets; charts downsample server-side.
+Accessibility: keyboard navigation, screen-reader labels on charts (summary + data table fallback), scalable fonts.
+Mobile (React Native). Role dashboard as a condensed tile list, a handful of key reports (my attendance, team coverage, leave liability), view and download delivered outputs; building and full schedule management stay on web.
+#H2 14. Backend
+FastAPI services over the reporting store, designed so interactive reporting never touches or slows the live operational databases.
+Core services
+Semantic / query layer — resolves a request against a governed dataset: expands metrics and dimensions into store queries, injects the caller's row/column security and masking, and builds MongoDB aggregation pipelines (or warehouse SQL). This is the single place a metric is defined.
+Report engine — executes definitions, applies parameters, paginates, computes subtotals/grouping, and hands off to renderers. Enforces row caps and query-cost limits.
+Aggregation pipelines — MongoDB $match → $group → $project pipelines (or warehouse queries) over synced collections; pre-aggregated roll-ups and snapshots for common metrics.
+Caching — results cached in Redis keyed by (report, params, scope, data-version); invalidated on new sync/snapshot or TTL; dashboards read cache first with a freshness marker.
+Async workers (Celery/Redis) — heavy, scheduled and bursting runs execute off the request path; produce report_runs + generated_outputs; emit ready/failed events.
+Export renderers — PDF (formatted), Excel (grouped), CSV; apply watermarking and export-right checks.
+Scheduler — fires scheduled_reports on cadence, resolves bursting into per-recipient scoped runs, dispatches to distribution.
+Data sync (ETL)
+Source modules replicate read-only into the reporting store via change-data-capture / event stream / batch sync; each sync records a data-version so runs can cite source_versions and caches invalidate cleanly.
+Snapshots are written at period boundaries (payroll close, month-end) for immutable, reproducible compliance figures.
+Reconciliation checks compare key totals against source and raise an alert on drift.
+Security enforcement
+Row/column security and PII masking are applied in the query layer, not the UI — forbidden data is never fetched.
+The reporting store is accessed with least-privilege, read-only credentials.
+Every run/export/distribute is written to report_audit.
+Scale & resilience. Reporting load is isolated on the read replica/warehouse; workers scale horizontally; long queries time out gracefully and suggest narrowing scope or scheduling; failed scheduled deliveries retry with backoff and surface in run history.
+#H2 15. Inter-module Integration
+This module is purely a consumer: it reads from every other module (one direction, read-only) and serves dashboards, reports and exports back to users. It writes nothing to the source modules and defines no permissions of its own — access and figures come from the owning module. The table lists what each contributes.
+| Source module
+| Feeds reporting with
+| Core HR
+| Employee master, org/position structure, lifecycle movement, documents
+| Payroll
+| Payroll cost, variance, statutory liabilities, overtime cost
+| Attendance
+| Worked hours, lateness, absence, overtime
+| Attendance Devices & Kiosks
+| Capture-channel health and device status
+| Flexible Shift & Roster
+| Published roster, coverage and gaps, differentials
+| Leave
+| Balances, liability, applications, encashment
+| Company Administration
+| RBAC, facility/department master, policies, audit — the basis for scoping
+| Recruitment & Onboarding
+| Requisition status, pipeline/funnel, time-to-fill
+| Performance
+| Ratings, appraisal progress, training & certification status
+| Employee Self-Service / Mobile
+| App adoption and usage telemetry
+Governing rules. Access inherits each module's RBAC and is scoped by facility/department — never widened here. Every figure reconciles to its source for the same parameters, and a run records the source_versions it used. Compliance figures come from immutable snapshots. Document & Compliance ([[hospital-hrms-project]] Module 12) supplies credential/licence and training-expiry data for the compliance reports.
+#H2 16. Business Rules & Validations
+Reconcile to source. Every figure must equal the owning module's own figure for the same parameters; a reconciliation mismatch is an incident, not a display choice.
+Read-only. No data is created, edited or corrected here; fixes happen in the owning module and flow back on the next sync.
+RBAC inherited, never widened. A user sees in any report only what they may see in the source module, scoped by facility/department/reporting line.
+Aggregation hides nothing it shouldn't reveal. An aggregate never exposes an individual value the user couldn't open directly; small-cohort results may be suppressed per policy.
+PII masking. Sensitive fields (salary, bank, national ID, health-adjacent) are shown only to roles permitted in the source module and masked otherwise — enforced in the query layer, not the UI.
+Export and schedule are separate rights. Viewing a report on screen does not imply the right to export or schedule it.
+Compliance templates are locked. Their columns, calculations and layout are change-controlled and versioned; users supply only parameters.
+Snapshots are immutable. Period-end/compliance figures are snapshotted; a re-run of a closed period returns identical results on the template version then in force.
+Figures cite their data version. Each run records the source_versions used, so a number can always be traced to a sync state.
+Freshness is explicit. Cached values show a last-updated marker; a report never presents stale data as live.
+Scope re-checked on every run. Saved/shared reports and dashboards re-apply the current scope at execution; a permission change takes effect immediately.
+Sharing shares the report, not the data. Each viewer of a shared report sees only their own scope.
+Guardrails on queries. Row caps, query-cost limits and async execution protect the reporting store; oversized interactive requests become jobs.
+Retention honoured. Generated outputs are kept for their retention window then purged; compliance outputs follow their own longer retention.
+Everything is audited. Who ran, viewed, exported, certified or distributed which report (with parameters and scope) is logged immutably.
+#H2 17. Security & Data Governance
+Because this module concentrates data from every other module, governance is central: the risk is not one record but a report that aggregates thousands.
+Access control
+Row-level security: every query is filtered by the user's facility/department/reporting-line scope before aggregation; forbidden rows are never read.
+Column-level security & PII masking: salary, bank, national ID and health-adjacent fields are visible only to roles permitted in the source module; otherwise omitted or redacted server-side.
+Inheritance: permissions come from the source modules via Company Administration; the reporting layer adds restriction, never grants.
+Small-cohort suppression: results below a configured threshold can be suppressed to prevent re-identification.
+Export & output controls
+Export is a distinct right; sensitive exports can be watermarked with the requester and timestamp.
+Generated outputs are stored with scope and retain_until; access to a stored output re-checks the viewer's entitlement.
+Downloaded files carry only data the requester was entitled to at run time.
+Semantic-layer governance
+Metrics and dimensions are defined once in governed datasets, so every report computes a measure identically; changes are reviewed and versioned.
+End users never touch raw tables, keys or ungoverned joins — only curated, secured fields.
+Data protection & isolation
+The reporting store is accessed with least-privilege, read-only credentials; the live operational databases are never queried by reporting.
+Data in transit and at rest is encrypted; the store sits within the same data-protection boundary as the HRMS (health-adjacent HR data).
+Audit & accountability
+Every run, view, export, certification and distribution is logged to the shared append-only, hash-chained audit service (Company Administration) with actor, parameters, scope and output.
+Compliance report certifications and sign-offs are recorded and reproducible.
+Governance roles. Dataset/metric definitions, compliance templates and distribution lists are change-controlled by a reporting admin; who can build, export, schedule and certify is granted explicitly.
+#H2 18. Notifications & Events
+Events this module emits (rendered and delivered by Company Administration's notification service, shown in-app and on mobile via ESS):
+report.ready — a scheduled or long-running report has finished; recipients get a link to the output.
+report.delivery_failed — a distribution to one or more recipients failed; raised to the owner for retry.
+report.shared — a report was shared with a user/role (within scope).
+kpi.threshold_breached — a watched KPI crossed a configured threshold (e.g. coverage below target, overtime over budget, credentials expiring count rising) — an alert to the responsible role.
+compliance.certified / compliance.signoff_required — a compliance output needs sign-off, or has been certified and released.
+reconciliation.drift — a figure diverged from source beyond tolerance; raised to reporting admins (operational alert).
+Events this module consumes (from the source modules, to stay current):
+Domain change / sync events — drive the read-only sync and cache invalidation so dashboards and reports reflect the latest synced state.
+Period-close events (payroll close, month-end) — trigger snapshot creation for immutable compliance figures.
+Permission-change events (from Company Admin) — ensure scope is re-evaluated on the next run.
+Delivery & preferences
+Notifications use the shared channels (in-app, push, email/SMS fallback) with per-category preferences; critical items (compliance sign-off, reconciliation drift) may be non-optional per policy.
+Threshold/alert definitions are configurable per KPI and scoped to the responsible role, so alerts reach the right owner only.
+Rule. This module decides when a reporting event fires; it never composes raw notification text or logic — templates and routing live in Company Administration.
+#H2 19. Report & Dashboard Catalog
+The delivered standard library. All are scoped to the viewer; parameters default to their facility/period.
+Dashboards by role
+| Role
+| Dashboard
+| Headline tiles
+| Employee
+| My Workspace
+| My attendance, leave balance, latest payslip, my goals
+| Manager
+| Team
+| Attendance %, roster coverage & gaps, pending approvals, appraisal progress
+| HR
+| HR Operations
+| Headcount & movement, turnover, recruitment funnel, probation due, training compliance
+| Payroll
+| Payroll
+| Payroll cost, variance vs last run, statutory liabilities, overtime cost
+| Compliance
+| Compliance
+| Licence/credential expiry buckets, mandatory-training status, audit findings
+| Facility/Org head
+| Organisation
+| Multi-facility headcount, coverage, cost, turnover, compliance
+Standard reports
+| Domain
+| Reports
+| Key columns / filters
+| Core HR
+| Headcount & movement, joiners/leavers, directory, document status
+| Facility, dept, grade, period
+| Attendance
+| Attendance register, lateness/early-out, absence, overtime
+| Period, facility, dept, shift
+| Leave
+| Balances & liability, applications/approvals, calendar, encashment
+| Leave type, period, dept
+| Shifts & Roster
+| Roster, coverage & gaps, differentials, swap log
+| Facility, ward, period
+| Payroll
+| Payroll summary, cost by dept, variance, overtime cost
+| Pay period, group, dept
+| Recruitment
+| Requisition status, pipeline/funnel, time-to-fill, source
+| Requisition, stage, period
+| Performance
+| Appraisal progress, rating distribution, probation due, training
+| Cycle, dept, rating
+| Turnover
+| Attrition, tenure distribution, grade/role mix
+| Period, facility, reason
+Compliance / statutory reports
+| Report
+| Content
+| Controls
+| Statutory payroll outputs
+| Deduction/contribution returns, tax statements, bank files
+| Locked template, certified, signed-off, snapshot
+| Licence & credential expiry
+| Valid/expiring/expired by facility & dept
+| From Document & Compliance, version-controlled
+| Mandatory-training compliance
+| Completion & expiry per role
+| Flags fitness-to-work gaps
+| Working-time & roster compliance
+| Rest/consecutive-nights/hour-cap adherence
+| From Shifts fatigue rules
+| Audit & regulatory returns
+| Workforce composition, accreditation packs
+| Multi-module, reproducible
+The catalog is extensible: useful ad-hoc reports can be promoted into it by a reporting admin after review.
+#H2 20. Edge Cases & Error Handling
+Volume & performance
+Huge result sets: interactive requests over the row cap convert to async jobs; the UI offers to narrow scope or schedule instead.
+Long-running / timeout: queries that exceed the budget stop gracefully with guidance (reduce range/scope, run as a job); nothing partial is presented as complete.
+Export too large: oversized exports run as jobs and are delivered as a downloadable output rather than streamed inline.
+Data currency
+Stale cache: every cached value carries a last-updated marker; critical/compliance reads bypass cache or require a fresh snapshot.
+Partial / failed warehouse sync: if a source's latest sync is incomplete, affected reports show a data as of banner and can refuse compliance runs until the sync completes; they never silently mix versions.
+Reconciliation mismatch: a figure diverging from source beyond tolerance raises reconciliation.drift to admins and the report flags the affected measure rather than publishing a wrong number.
+Scope & permissions
+Permission change mid-session: scope is re-checked on every run; a revoked scope yields zero rows and refused drill-downs immediately.
+Shared report, reduced scope: a viewer with narrower scope than the author sees only their own rows, possibly empty — by design, not an error.
+Out-of-scope drill-down: drilling to a record the user can't open returns a graceful “not available,” never the data.
+Content edge cases
+Empty / zero-row report: shows a clear empty state (“no data for these parameters”), not a blank or an error.
+Division / rate with zero denominator: rates guard against divide-by-zero and render as “—” rather than NaN/Infinity.
+Timezone / period boundaries: periods use the facility timezone consistently; a record on a boundary falls in exactly one period, matching the source.
+Mixed-currency / multi-facility totals: money is summed within a currency; cross-currency roll-ups are shown per currency, never silently combined.
+Delivery
+Distribution failure: per-recipient failures are logged, surfaced in run history, notified to the owner, and retried with backoff; a partial delivery never marks the run fully successful.
+Bursting with an empty slice: a recipient whose slice has no rows receives a defined “nothing to report” output or is skipped, per schedule policy.
+#H2 21. Acceptance Criteria & Test Scenarios
+Acceptance criteria (representative)
+A user lands on their role dashboard, with every tile scoped to their facility/department and showing a last-updated marker.
+A standard report runs with parameters, paginates, subtotals correctly, and its totals reconcile exactly to the source module for the same parameters.
+Drill-down navigates aggregate → detail → source record, and is refused for out-of-scope records.
+A compliance report runs on a locked template, reconciles to source, supports sign-off, and a re-run of a closed period returns identical figures from the snapshot.
+An ad-hoc report built over a dataset respects row/column security; sharing it shows each viewer only their own scope.
+A scheduled report runs async, renders the requested formats, delivers to the distribution list (with bursting), and records per-recipient status.
+Export is allowed only with export rights; sensitive exports are watermarked and audited.
+A permission change takes effect on the next run (zero rows / refused drill-down); PII is masked for unauthorised roles.
+Every run/export/distribute appears in the audit log with actor, parameters and scope.
+Test scenarios
+| #
+| Scenario
+| Expected
+| 1
+| Dashboard load, scoped user
+| Only in-scope data; last-updated shown
+| 2
+| Standard report vs source
+| Totals reconcile exactly
+| 3
+| Report parameters (period/facility)
+| Results correctly filtered
+| 4
+| Drill-down in scope
+| Opens source record
+| 5
+| Drill-down out of scope
+| “Not available,” no data leak
+| 6
+| PII column, unauthorised role
+| Masked/omitted server-side
+| 7
+| Compliance report re-run, closed period
+| Identical figures from snapshot
+| 8
+| Compliance sign-off
+| Required before release; audited
+| 9
+| Ad-hoc build respects security
+| Cannot reach unseen data
+| 10
+| Shared report, narrower-scope viewer
+| Sees only own scope
+| 11
+| Scheduled run + bursting
+| Per-facility outputs, each scoped
+| 12
+| Delivery failure
+| Logged, notified, retried
+| 13
+| Export without rights
+| Blocked with explanation
+| 14
+| Export with rights
+| File contains only entitled data; watermarked if sensitive
+| 15
+| Huge result set
+| Converts to async job; guidance shown
+| 16
+| Query timeout
+| Graceful stop; suggest narrowing
+| 17
+| Empty parameters
+| Clear empty state
+| 18
+| Permission revoked mid-use
+| Zero rows / refused on next run
+| 19
+| Reconciliation drift
+| Measure flagged; admin alerted
+| 20
+| Stale cache on critical read
+| Bypasses cache / fresh snapshot
+Non-functional. Dashboards and common reports return within target budgets served from cache/read store; reporting load does not degrade live operations; charts meet accessibility (contrast, labels, data-table fallback); audit and snapshots are tamper-evident.
+#H2 22. Assumptions & Open Questions
+Assumptions
+This module is read-only; every figure originates in and reconciles to the owning module, which remains the system of record.
+A reporting data store (read replica and/or warehouse) and a governed semantic layer are available, kept current by read-only sync from the modules.
+RBAC, facility/department structure and the audit service come from Company Administration; reporting inherits and restricts, never grants.
+Money, periods and timezones are normalised at sync (money as exact decimals consistent with Payroll).
+Push/email/SMS delivery is handled by the shared notification service; mobile delivery is via the ESS app.
+No biometric data is processed (consistent with the rest of the HRMS, which uses geo-fenced attendance, not biometrics).
+Open questions (to confirm)
+Built-in vs external BI: is the built-in dashboard/report capability sufficient, or will an enterprise BI tool consume the semantic layer? If so, which?
+Store technology: MongoDB read replica with aggregation, a dedicated analytical warehouse, or both? What sync mechanism (CDC, event stream, batch) and cadence?
+Real-time vs batch: which dashboards need near-real-time data versus scheduled refresh, and what freshness SLAs?
+Retention windows: how long are generated outputs and snapshots kept (operational vs compliance), and what are the purge rules?
+Statutory formats: exact regulator output formats and any country/region-specific returns required.
+Small-cohort suppression threshold and masking policy specifics per field.
+Standard catalog sign-off: who owns and approves the initial dashboard/report catalog and metric definitions?
+Localisation: report/dashboard languages and locale formatting required.
+Prepared by Krishns. Part of the Hospital HRMS documentation set; read alongside the Core HR, Payroll, Attendance, Attendance Devices & Kiosks, Flexible Shift & Roster, Leave, Company Administration, Recruitment & Onboarding, Performance, Employee Self-Service & Mobile, and Document & Compliance module specifications this module reports on.
+","complete":true},"frame":{"slug":"ba0162f5-7afb-4719-afd6-3f7cf87fc5e2","url":"https://claude.ai/artifact/PyBr9VdsigupKQ6X1SUcmw","artifactUrl":"https://claude.ai/artifact/PyBr9VdsigupKQ6X1SUcmw"}}
+This doc takes suggestions. Rewording what is already here ("tighten", "improve", "review", "clean up", "this is clunky") → lay the changes in the doc as suggestions: guide( items = ["topic.index", "topic.suggestions"] ) first. Small fixes met on the way (a typo) go in as suggestions with them. The same when asked to suggest, propose or mark up, when the person wants to look before it goes in, and for a question that invites changes ("Any suggestions?", "What would you change?"): suggestions in the doc on this reply, not a list in chat and not comments. An ask for only an exact fix (a typo, a stated fact), new content, a delete or a move → save the edit as usual; the same in a doc you made in this chat, for a rewrite of the whole doc, when told to edit directly, and on an unattended run. While the person is in Suggesting mode, lay it as a suggestion. The person tells you in chat to go ahead with suggestions you laid on an earlier reply ("go ahead", "do the second one") → accept the ones they mean (topic.suggestions), rather than write the change again. Any other question about the doc → answer in chat.

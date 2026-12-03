@@ -1,0 +1,608 @@
+{"verdict":"allow","rev":23,"data":{"rev":23,"xml":"
+#H1 Company Administration — Module Specification (Hospital HRMS)
+As of  · Prepared by
+Module 7 of the Hospital HRMS. Complete developer-grade specification — multi-facility setup, master data, policies, configurable workflows and the audit log — covering all scenarios, frontend and backend, data model, APIs and inter-module links. This is the control centre: it makes the whole platform configurable rather than hard-coded, and provides the shared RBAC, workflow, notification and audit backbone every other module uses.
+#H2 1. Module Overview & Purpose
+Company Administration is the control centre of the HRMS. The Super Admin sets up facilities, master data, policies, workflows and users once, and the whole platform behaves accordingly. It is what makes the system configurable rather than hard-coded — and it provides the shared backbone every other module relies on: role-based access, the approval/workflow engine, notifications, and the audit log.
+What it owns
+Organisation & multi-facility setup — the group and its hospitals/units, each with its own address, geo-fence, calendar and policies.
+Master data & policy engine — the managed lists (departments, designations, grades…) and the rules that govern behaviour, with scope and override.
+Configurable workflows — a visual builder for approval chains (leave, reimbursement, recruitment, exit…) that modules invoke.
+Notifications, templates & branding — configurable messages, document templates, and org branding/localisation.
+Users, roles & security — user accounts, roles, data scope, MFA/SSO and integration connections.
+Audit log — the immutable record of who changed what, across the platform.
+Why it is central. Almost everything other modules do is shaped by configuration that lives here: a leave policy, a shift template, a salary component, an approval route, a notification template, a role's permissions. Change it here and the platform adapts — no code release. The approval engine, notification service, RBAC and audit log are also shared services this module exposes to the rest of the system.
+Relationship to other modules. Each module owns its domain logic; Company Admin owns the configuration and shared services those modules consume. For example, Leave (Module 6) owns leave balances, but the leave types and policies and the approval route are configured here.
+Design rules. Configuration is effective-dated and never rewrites history; referenced master data is deactivated, not deleted; the audit log is append-only and tamper-evident; admin duties are segregated; and a custom role can never exceed the permissions its creator holds.
+Audience. Backend and frontend developers, QA, IT/system administrators and HR owners.
+#H2 2. Scope & Objectives
+This module owns configuration and the cross-cutting shared services. It does not implement any module's domain logic — it supplies the settings and services those modules run on.
+In scope
+| #
+| Feature area
+| Covers
+| A
+| Organisation & multi-facility setup
+| Group, facilities, geo-fences, calendars, facility vs group config
+| B
+| Master data & policy engine
+| Managed lists, policies with scope/override, effective dating
+| C
+| Configurable workflow & approvals
+| Visual workflow builder; the shared approval engine
+| D
+| Notifications, templates & branding
+| Message/document templates, channels, localisation, branding
+| E
+| Users, roles & security
+| Users, roles, data scope, MFA/SSO, integration connections
+| —
+| Audit log
+| Append-only, platform-wide record of changes
+Out of scope (owned by each module)
+Domain logic and records — leave balances, payroll runs, rosters, attendance events — live in their own modules. Company Admin configures the rules (e.g. leave types, salary components, shift templates) those modules use.
+Employee master data → Core HR (Module 1); this module manages the org structure masters (departments, designations, grades) that Core HR references.
+Objectives
+Let the hospital set up and evolve facilities, policies and workflows itself — without a code release per change.
+Provide one consistent place for master data, so every module uses the same lists and values.
+Offer a shared approval engine, notification service and RBAC so modules don't each reinvent them.
+Keep a complete, tamper-evident audit trail of configuration and access across the platform.
+Support multi-facility operation with the right mix of group-level standards and facility-level overrides.
+Boundary. Company Admin is the configuration and shared-services layer; the functional modules are the domain layer on top of it. This separation is what lets policies and workflows change without touching module code.
+#H2 3. Roles & Permissions
+Administration is powerful, so access is tightly segregated: system/IT concerns (users, SSO, integrations) are separated from HR-policy concerns (leave types, workflows), and sensitive HR/payroll access is separately permissioned even for admins. Every action is backend-authorised and audited.
+| Action
+| Super Admin
+| System Admin (IT)
+| HR Admin
+| Facility Admin
+| Create / manage facilities
+| ✓
+| ✓
+| Propose
+| Own facility (edit)
+| Manage master data
+| ✓
+| –
+| ✓
+| Own facility values
+| Configure policies
+| ✓
+| –
+| ✓
+| Own-facility overrides
+| Build / edit workflows
+| ✓
+| –
+| ✓
+| –
+| Manage notification/document templates
+| ✓
+| ✓
+| ✓
+| –
+| Manage users & assign roles
+| ✓
+| ✓
+| HR scope
+| Own facility
+| Create custom roles / edit permissions
+| ✓
+| ✓
+| –
+| –
+| Configure MFA / SSO / integrations
+| ✓
+| ✓
+| –
+| –
+| Change system settings / branding
+| ✓
+| ✓
+| Branding
+| –
+| View audit log
+| ✓
+| ✓
+| HR scope
+| Own facility
+| Export audit / compliance reports
+| ✓
+| ✓
+| HR scope
+| Own facility
+Segregation of duties. No single role should both configure a sensitive workflow and approve its outcomes; granting/holding permissions is itself permissioned; the Super Admin is used sparingly and its actions are heavily audited.
+Permission-bound custom roles. A role can be granted only permissions the grantor already holds; a custom role can never exceed its creator's rights.
+Data scope. Facility Admins act within their facility; HR Admins within assigned facilities; System Admins handle technical configuration (users, SSO, integrations) but not HR policy unless also granted.
+Permission model. Fine-grained permissions (facility.manage, masterdata.manage, policy.configure, workflow.manage, template.manage, user.manage, role.manage, sso.configure, settings.manage, audit.view). Roles bundle them and may be facility-scoped; role.manage is the gate that controls who can grant what.
+#H2 4. Key Concepts & Entities
+Precise meanings used across the API, data model and UI.
+| Term
+| Meaning
+| Group
+| The top of the organisation — the hospital group/company that owns the facilities.
+| Facility
+| A hospital, clinic or unit, with its own address, geo-fence, calendar and policies.
+| Master data
+| Managed reference lists used across modules (departments, designations, grades, leave types, salary components…).
+| Master value
+| One entry in a master list, with a code, label and active flag.
+| Policy
+| A configurable rule set governing behaviour (e.g. a leave policy, attendance rule, salary structure).
+| Policy scope
+| The level a policy applies at: group default, facility, grade or employment type.
+| Override
+| A more specific policy that takes precedence over a broader one (facility over group).
+| Effective dating
+| A valid-from date on a config version, so changes apply forward without rewriting history.
+| Workflow definition
+| A configured approval flow: ordered steps, approver roles, conditions and escalation.
+| Approval engine
+| The shared service that runs workflow definitions for any module.
+| Notification template
+| A configurable message (email/SMS/push/WhatsApp) for an event, with merge fields.
+| Document template
+| A letter/document template (offer, contract…) with merge fields.
+| Role
+| A named bundle of permissions.
+| Permission
+| A fine-grained right to perform an action on a module.
+| Data scope
+| The records a role may see (all, facility, department, self).
+| System setting
+| A platform-wide setting (branding, timezone, currency, fiscal year, security policy).
+| Audit entry
+| An append-only record of an action: actor, action, entity, before/after, timestamp.
+Configuration-vs-record principle. This module stores configuration (the rules and lists) and shared services; the functional modules store records (the data produced by applying those rules). Configuration is versioned and effective-dated; records reference the configuration version in force when they were created.
+#H2 5. Feature Area A — Organisation & Multi-facility Setup
+The group is modelled once and each facility is configured with the settings other modules need. Adding a hospital is an admin task, not a development one.
+Group & facilities
+A group owns one or more facilities (hospitals, clinics, units). Reporting can roll up to group level.
+Each facility carries its own: address, geo-fence(s) (for Attendance), holiday calendar (for Leave), working-hour/shift templates, and policy overrides.
+Facilities can be added, edited and deactivated; deactivation is controlled (a facility with active employees cannot be removed, only wound down).
+What is configured at the group vs facility level
+| Level
+| Typical configuration
+| Group (default)
+| Standard policies, master lists, salary components, role catalogue, branding, security policy
+| Facility (override)
+| Address, geo-fence, holiday calendar, shift templates, facility-specific policy overrides
+Org-structure masters
+Departments, designations and grades are maintained as master data (Section 6) and referenced by Core HR, Shifts, Payroll, etc. — one source so every module uses the same values.
+Facilities map to the org structure (a department belongs to a facility).
+Roll-up & standards
+Group-level defaults set the standard; facilities override only where they genuinely differ, so the group stays consistent but flexible.
+Reports and dashboards can be viewed per facility or rolled up to the group.
+Rules
+A facility must have the minimum setup (address, calendar, at least a default policy set) before employees can be activated there.
+Group defaults apply unless a facility override exists; overrides are explicit and audited.
+A referenced facility cannot be deleted while in use — only deactivated after staff are moved/wound down.
+#H2 6. Feature Area B — Master Data & Policy Engine
+Master data is the shared vocabulary of the platform; the policy engine is the shared rulebook. Both are configured here and consumed everywhere, with scope, override and effective dating.
+Managed master lists
+Departments, designations, grades, employment types.
+Shift templates, leave types, salary components, document types, banks, reasons/categories.
+Each master value has a code, label, active flag and optional attributes; lists are editable by permitted admins.
+Policy engine
+A policy is a configurable rule set (attendance rules, overtime rules, leave policy, salary structure, probation/notice rules, approval route).
+Scope & override hierarchy — a policy is defined at a level and the most specific applicable one wins:
+<<<Resolution — when a module needs a policy for an employee, the engine resolves it by walking from most specific to group default and returning the effective one for the date.
+Effective dating — every policy/master version has a valid-from date; a change creates a new version and never alters records already produced under the old one.
+Consumption
+Modules call the engine (or read cached config) to resolve the policy/master values they need — e.g. Leave asks for the leave policy for an employee's grade at a date; Payroll asks for the salary structure.
+Validation
+A master value referenced by records cannot be deleted — only deactivated (new usage blocked, history intact).
+Policy scopes must be unambiguous (a defined precedence resolves overlaps); references (grades, types) must exist.
+Effective-from cannot predate data already locked under the previous version.
+Rules
+Most-specific policy wins; group default is the fallback.
+Config changes are effective-dated and audited; past records keep the version they were created under.
+Deactivate, never delete, referenced master data.
+#H2 7. Feature Area C — Configurable Workflow & Approval Builder
+Approval flows across the platform — leave, reimbursement, recruitment, exit clearance — are not hard-coded. An admin builds a workflow definition and the shared approval engine runs it for the owning module.
+What a definition contains
+Ordered steps — each step is an approval by an approver role (reporting manager, HR, finance, department head…).
+Conditions — a step can apply only when a condition holds (e.g. amount over a threshold, leave longer than N days).
+Escalation — if a step isn't actioned within an SLA it escalates to another role; delegation covers an absent approver.
+Terminal action — the flow ends in a decision (approved/rejected) and, where relevant, an action (e.g. payout).
+How modules use it
+A module (e.g. Reimbursement) starts an instance of the named workflow; the engine advances steps, evaluates conditions, routes to the right approver, handles escalation, records each decision, and emits step events back to the module.
+The module owns its record (the claim); Company Admin owns the route and the engine.
+Validation & versioning
+A definition is validated before publish: acyclic, valid roles, a reachable terminal step; publishing versions it so in-flight instances keep their definition.
+Rule. One shared, configurable approval engine serves every module — change a route here and the module follows it, with no code change.
+#H2 8. Feature Area D — Notifications, Templates & Branding
+Every notification and generated document in the platform is driven by a template configured here. This is also where the shared notification service (used by all modules) is set up.
+Notification templates
+A template per event (e.g. leave approved, payslip ready, credential expiring), per channel: email, SMS, push, WhatsApp.
+Templates use merge fields (employee name, dates, amounts) filled at send time.
+Channel preferences — which channels an event uses, and per-user/opt-out preferences where allowed.
+Localisation — templates can have language variants; the recipient's locale selects the right one.
+Document / letter templates
+Templates for offer letters, appointment letters, contracts, certificates and payslips, with merge fields, generated as PDFs by the relevant module.
+Branding
+Org logo, colours and name appear on the portal, emails, payslips and documents; can be set at group level and, where allowed, per facility.
+The shared notification service
+Modules raise an event; the service selects the template(s) and channel(s), renders with merge data, dispatches asynchronously, de-duplicates (one per recipient/event) and retries on failure.
+Delivery status is tracked; failed deliveries are visible and retried safely.
+Rules
+A notification is sent through a configured template — no hard-coded message bodies in modules.
+Merge fields must resolve; a missing field is caught before send, not sent blank.
+Opt-out and quiet-hours preferences are respected where policy allows.
+Branding/templates are versioned and audited.
+#H2 9. Feature Area E — Users, Roles & Security Administration
+This is where the platform's access model is administered: users, roles, data scope, authentication and the external connections the system uses. It is the RBAC backbone the whole system enforces.
+Users
+Create and manage user accounts (usually linked to a Core HR employee), activate/deactivate, reset passwords.
+Assign one or more roles, each with a data scope (all / facility / department / self).
+Deactivation on exit is driven by Core HR's separation event (access revoked at the approved time).
+Roles & permissions
+A role bundles fine-grained permissions; the platform ships standard roles (Super Admin, HR Manager, Payroll Officer, Department Head, Doctor, Nurse, Technician, Employee…).
+Custom roles can be created without code, bounded by the creator's own permissions (Section 3).
+A role–permission matrix UI makes the whole access model visible and editable.
+Authentication & security policy
+Password policy (length, complexity, expiry, lockout), optional MFA (OTP via SMS/email/authenticator).
+Optional SSO via the hospital's identity provider (SAML/OAuth, e.g. Azure AD).
+Session policy (timeout, concurrent sessions), JWT access/refresh configuration.
+Integration connections
+Manage connections to external systems (biometric-free attendance devices via Module 4's connector, bank files, SMS/email/WhatsApp gateways, accounting, SSO/IdP).
+Credentials/secrets are held in a secrets manager, not in config documents; connection health is visible.
+Rules
+Backend-enforced RBAC + data scope on every API call across the platform (the UI only hides what the API forbids).
+A role in use cannot be deleted while assigned — reassign first, then retire.
+A custom role cannot exceed its creator's permissions; granting rights is itself permissioned.
+All user/role/security changes are audited.
+#H2 10. End-to-End Scenarios & User Stories
+The full set of administration scenarios, each with actor, steps, outcome and edge cases.
+S1 — Add a new facility. Actor: Super Admin. Creates a hospital with address, geo-fence, holiday calendar and policy set; maps its departments. Outcome: the facility is ready; employees can be activated there; attendance geo-fence and leave calendar work immediately. Edge: minimum setup missing → activation of staff blocked until complete.
+S2 — Define a multi-level reimbursement workflow. Actor: HR Admin. Builds a 3-step approval (manager → finance → payout) with an amount condition and escalation. Outcome: new reimbursement claims follow this route. Edge: a circular/invalid step → blocked at save.
+S3 — Create a custom role. Actor: System Admin. Clones “HR Executive”, removes payroll access, scopes it to one facility. Outcome: a new bounded role available to assign. Edge: tries to grant a permission the creator lacks → blocked.
+S4 — Change a policy with an effective date. Actor: HR Admin. Updates the earned-leave accrual rate effective next quarter. Outcome: a new policy version; current balances unchanged; the new rate applies from the date. Edge: effective-date before a locked period → rejected.
+S5 — Add a master value. Actor: HR Admin. Adds a new designation. Outcome: available across modules immediately. Edge: duplicate code → blocked.
+S6 — Configure a notification template. Actor: HR/System Admin. Edits the “payslip ready” email with branding and merge fields; adds a local-language variant. Outcome: future payslip notifications use it. Edge: unresolved merge field → flagged before activation.
+S7 — Deactivate a referenced master value. Actor: Admin. Retires an old grade. Outcome: it is deactivated — no new use, existing records intact. Edge: delete attempted → blocked (deactivate only).
+S8 — Export the audit log. Actor: Compliance/Admin. Filters the audit log by date/entity/actor and exports. Outcome: a tamper-evident export for an auditor. Edge: scope limits what a facility admin can see.
+S9 — Enable SSO. Actor: System Admin. Configures SAML with the hospital's IdP. Outcome: staff sign in via SSO; secrets held in the secrets manager. Edge: misconfiguration → fallback to password login; error surfaced, not a lockout.
+S10 — Facility-level policy override. Actor: Facility Admin. Sets a facility-specific holiday calendar and overtime rule. Outcome: that facility uses the override; others keep the group default. Edge: no permission for group policy → can only override within scope.
+S11 — Retire a role in use. Actor: System Admin. Tries to delete a role still assigned to users. Outcome: blocked — reassign users first, then retire. Edge: deactivate to stop new assignment while reassigning.
+S12 — Integration failure alert. Actor: System. An SMS gateway starts failing. Outcome: delivery retries; an admin alert is raised; connection health shows degraded. Edge: prolonged failure → escalation.
+#H2 11. Data Model (MongoDB)
+This module owns the configuration and the audit collections. Configuration is versioned/effective-dated; the audit log is append-only.
+| Collection
+| Purpose
+| Key fields
+| groups
+| The org group
+| name, branding, settings
+| facilities
+| Hospitals/units
+| name, code, group_id, address, geo_fence_ref, calendar_ref, active
+| master_values
+| Reference lists
+| type (department/designation/grade/…), code, label, attributes, active, effective_from
+| policies
+| Configurable rules
+| key, scope (group/facility/grade), scope_ref, value{}, effective_from, version
+| workflow_definitions
+| Approval flows
+| key, applies_to, steps[] (role, condition, escalation), active, version
+| notification_templates
+| Messages
+| event, channel, locale, subject, body, merge_fields[], active
+| document_templates
+| Letters/docs
+| type, body, merge_fields[], active
+| roles
+| Permission bundles
+| name, permissions[], data_scope, facility_scope, system
+| user_roles
+| User assignments
+| user_id, role_id, scope, assigned_by
+| system_settings
+| Platform settings
+| key, value, scope
+| integration_connections
+| External systems
+| type, config (non-secret), secret_ref, status
+| audit_logs
+| Append-only audit
+| actor_id, action, entity_type, entity_id, before, after, timestamp, ip, hash_chain
+policy document (shape)
+Relationships. facilities.group_id → groups; policies/workflows reference scope targets (facility/grade); user_roles.user_id → Users; roles.permissions are the permission catalogue; every module writes to audit_logs.
+Indexing
+policies: (key + scope + scope_ref + effective_from) for resolution; master_values: (type + code) unique, active.
+roles/user_roles: by user and role; workflow_definitions: (key + active).
+audit_logs: (entity_type + entity_id + timestamp), (actor_id + timestamp); time-based for export; append-only.
+Integrity. Config writes create new versions (effective-dated) and are audited; audit_logs is append-only and tamper-evident (each entry chains a hash of the previous, so deletion/alteration is detectable); referenced master values/roles/facilities are deactivated, not deleted. Resolved config is cached with invalidation on change.
+#H2 12. API Specification
+REST under /api/v1, JWT-authenticated, authorised by admin permission + scope. Config writes are versioned; the audit query is read-only. A policy-resolution endpoint lets modules ask “what applies here?”.
+| Method & path
+| Purpose
+| GET/POST/PATCH /admin/facilities
+| Manage facilities
+| GET/POST/PATCH /admin/master/{type}
+| Manage a master list
+| GET/POST/PATCH /admin/policies
+| Manage policies (versioned)
+| GET /admin/policies/resolve?key&employee
+| Resolve the effective policy for a context
+| GET/POST/PATCH /admin/workflows
+| Manage workflow definitions
+| POST /admin/workflows/{key}/instances
+| Start a workflow (called by modules)
+| POST /workflow-instances/{id}/decide
+| Record an approval/rejection step
+| GET/POST/PATCH /admin/templates
+| Notification/document templates
+| GET/POST/PATCH /admin/roles · /admin/permissions
+| Roles & permission catalogue
+| GET/POST /admin/users · PUT /admin/users/{id}/roles
+| Users & role assignment
+| GET/PUT /admin/settings · /admin/sso · /admin/integrations
+| Settings, SSO, integrations
+| GET /admin/audit?filters
+| Query the audit log
+| POST /notify (internal)
+| Raise an event for the notification service
+Sample — a workflow definition
+10000" },
+{ "order": 3, "approver_role": "finance", "action": "payout" }
+],
+"escalation": { "after_hours": 48, "to_role": "hr_manager" }
+}
+→ 201 { "key": "reimbursement.approval", "version": 1, "active": true }]]>Sample — resolve a policy
+Conventions. Errors (DUPLICATE_CODE, REFERENCED_CANNOT_DELETE, INVALID_WORKFLOW, PERMISSION_EXCEEDS_GRANTOR, EFFECTIVE_DATE_LOCKED, FORBIDDEN). Config changes are audited; the audit API is append-only/read-only; OpenAPI auto-generated by FastAPI.
+#H2 13. Frontend Specification (React)
+A web admin console (React + TypeScript) — there is no employee-facing side to this module. It is powerful, so it is carefully guarded and clear about the impact of changes.
+Screens
+| Screen
+| Purpose
+| Facility setup
+| Create/edit facilities; map geo-fence, calendar, policy set, departments
+| Master data editors
+| Manage each list (departments, designations, grades, leave types, salary components…)
+| Policy editor
+| Define/override policies by scope with an effective date; see what resolves
+| Workflow builder
+| Visual drag-drop builder: steps, approver roles, conditions, escalation; validate and publish
+| Template editor
+| Notification/document templates with merge-field helper and preview; localisation
+| Role & permission matrix
+| Create/edit roles; a grid of roles × permissions; assign users
+| Users
+| Manage users, roles and data scope; password/MFA
+| Settings / SSO / integrations
+| Branding, security policy, SSO, integration connections and health
+| Audit viewer
+| Search/filter the audit log; export
+Behaviour
+The workflow builder is a visual editor (nodes = steps) with live validation (no cycles, valid roles, reachable payout); publishing versions the definition.
+The policy editor shows the override hierarchy and a “resolve for” preview so admins see exactly what an employee will get.
+Every destructive/sensitive change (deactivate master value, retire role, change security policy) requires explicit confirmation and states the impact.
+Effective-date pickers make it clear a change applies forward, not retroactively.
+UI states. Loading skeletons, empty, error (retry); version/effective-date badges; validation errors inline; impact-warning dialogs; audit entries streamed/paginated.
+Role-based rendering. The console shows only the areas the admin is permitted to manage (System Admin sees users/SSO/integrations; HR Admin sees policies/workflows/master data; Facility Admin sees own-facility setup). The API enforces all of it.
+Accessibility & performance. Dense admin grids are keyboard-navigable and virtualised for large lists; the workflow builder is operable without a mouse; WCAG 2.1 AA; org timezone and locale.
+#H2 14. Backend Specification (FastAPI)
+FastAPI + Pydantic over MongoDB (Motor). The backend provides configuration resolution plus the shared services (workflow, notifications, RBAC, audit) the whole platform depends on.
+Layers
+Routers — /admin/*, /notify, /workflow-instances/*; thin, delegate.
+Services — FacilityService, MasterDataService, PolicyResolver, WorkflowEngine, NotificationService, RbacService, AuditService, SettingsService, IntegrationService.
+Repositories — per-collection access.
+Schemas — Pydantic models for config and workflow definitions.
+Auth/RBAC — RbacService enforces permission + scope; it is the authority every module's auth middleware calls.
+Policy resolution (core)
+PolicyResolver resolves the effective policy/master value for a context (employee, facility, grade, date): it walks scope precedence (most specific → group default) and picks the version effective for the date.
+Results are cached with invalidation on config change, so hot paths (payroll, leave) don't hit the DB each time.
+Shared workflow engine
+WorkflowEngine runs a workflow_definition: a module starts an instance; the engine advances steps, evaluates conditions, routes to approver roles, handles escalation/delegation, and records each decision; it emits step events back to the calling module.
+Definitions are validated (acyclic, valid roles, reachable terminal step) before publish.
+Shared notification service
+NotificationService takes an event, selects template(s)+channel(s) and locale, renders merge fields, dispatches via provider adapters (email/SMS/push/WhatsApp), de-duplicates and retries; tracks delivery status.
+Audit service (append-only, tamper-evident)
+AuditService is the single writer of audit_logs; every module calls it for sensitive actions. Entries are append-only and hash-chained (each stores a hash over the previous), making tampering detectable; the log is never updated or deleted.
+Integrity & caching. Config writes are versioned and effective-dated within a transaction and audited; config cache is invalidated on change; secrets for integrations live in a secrets manager (referenced, never stored in documents).
+Events emitted. facility.created, facility.updated, policy.changed, workflow.updated, template.updated, role.changed, user.role.assigned, config.updated, integration.degraded (consumers in Section 15).
+#H2 15. Inter-Module Integration
+Company Admin is the configuration and shared-services hub. Every module reads the policies, master data, workflows, templates and roles it needs from here, and writes its significant actions to the shared audit log.
+What each module consumes from Company Admin
+| Module
+| Reads from Company Admin
+| Core HR
+| departments/designations/grades, employee-code pattern, document types, roles
+| Payroll
+| salary components, statutory config, pay policies, approval routes
+| Attendance
+| facility geo-fences, attendance/overtime rules, work-mode policy
+| Shifts
+| shift templates, coverage/fatigue rules
+| Leave
+| leave types & policies, holiday calendar, approval routes
+| Recruitment / Performance
+| requisition/appraisal workflows, templates
+| All modules
+| RBAC decisions, the approval engine, the notification service — and write to the audit log
+Contract. Company Admin owns configuration and shared services; each module owns its domain records. Modules resolve config (cached, effective-dated), run approvals through the shared engine, send notifications through the shared service, and record every sensitive action in the append-only audit log. Change configuration here and the platform adapts — no code release.
+#H2 16. Business Rules & Validations
+Authoritative rules the backend enforces, numbered for reference from tests (Section 21).
+Most-specific policy wins. Resolution picks the most specific applicable scope (employee/grade → facility → group default); the group default is the fallback.
+Effective dating never rewrites history. A config change creates a new version with a valid-from date; records already produced keep the version in force when created.
+Deactivate, don't delete. A master value, role, facility or template referenced anywhere cannot be deleted — only deactivated (new use blocked, history intact).
+Workflow validity. A workflow definition must be acyclic, use valid approver roles, and reach a terminal/payout step; invalid definitions cannot be published.
+Custom role is permission-bounded. A role can be granted only permissions the grantor holds; a custom role cannot exceed its creator's rights.
+Audit is append-only & tamper-evident. Audit entries are never updated or deleted; each chains a hash of the previous so tampering is detectable.
+Every config change is audited. Facility/master/policy/workflow/template/role/settings changes write an audit entry with actor and before/after.
+Segregation of duties. Granting permissions is itself permissioned; sensitive configure-and-approve combinations are prevented by role design.
+Scope enforcement. Facility/HR admins act only within their scope; backend checks scope on every admin action.
+Effective-date vs locked data. A config effective-date cannot predate data already locked under the previous version.
+Unique codes. Master-value and facility codes are unique within their type/group.
+Templates resolve. A notification/document template's merge fields must resolve; a missing field blocks activation/send rather than sending blank.
+Secrets stay in the vault. Integration credentials are referenced from a secrets manager, never stored in config documents or logs.
+Backend-enforced RBAC. Permissions and data scope are enforced server-side for every module; UI hiding is never the boundary.
+Role in use. A role still assigned cannot be deleted; reassign/deactivate first.
+#H2 17. Security, Privacy & Audit
+This module is the platform's security backbone — it owns RBAC and the audit log — so its own security is paramount. A breach here affects everything.
+RBAC backbone
+RbacService is the single authority for permissions and data scope; every module's API enforces decisions from it, server-side, on every call.
+Least privilege by default; custom roles are bounded by the grantor; granting rights is permissioned (Section 16).
+Admin segregation & least privilege
+System/IT administration (users, SSO, integrations) is separated from HR-policy administration (policies, workflows); the Super Admin is used sparingly and its every action is audited.
+Sensitive combinations (configure a workflow and approve its outcomes) are prevented by role design.
+Append-only, tamper-evident audit log
+The audit log records every significant action across the platform — who, what, when, before/after, IP.
+It is append-only and hash-chained: entries can't be edited or deleted undetectably, giving auditors a trustworthy trail.
+Access to the audit log is itself scoped and logged.
+Secrets & integrations
+Integration credentials (bank, gateways, SSO, devices) live in a secrets manager; config documents reference them, never store them; nothing sensitive is logged.
+Authentication
+Central password policy, MFA and SSO configuration; session and token policy; access revoked on separation (via Core HR event).
+Privacy & retention
+Configuration contains little personal data; the audit log may reference actors and entities — access is restricted and retention follows legal/compliance requirements.
+Compliance. The audit log, role-permission matrix, user-access report and config register are the evidence base for security, labour-law and accreditation (NABH/JCI) audits. Logging: no secrets, tokens or sensitive payloads in application logs.
+#H2 18. Notifications & Events
+This module provides the shared notification service the whole platform uses; it also raises its own admin events and notifications.
+Events (raised by this module)
+| Event
+| Raised when
+| Main consumers
+| config.updated
+| Any configuration changes
+| Config caches in all modules (invalidate), Audit
+| policy.changed
+| A policy version changes
+| Modules that resolve that policy
+| workflow.updated
+| A workflow definition changes
+| Workflow engine, affected modules
+| template.updated
+| A template changes
+| Notification service
+| role.changed / user.role.assigned
+| Access changes
+| RBAC caches, Audit
+| facility.created / facility.updated
+| A facility changes
+| Attendance (geo-fence), Leave (calendar), Reports
+| integration.degraded
+| A connection starts failing
+| IT admin alerts
+Admin notifications
+| Notification
+| Recipients
+| Channels
+| Config change needing approval
+| Approver admin
+| In-app, email
+| Integration/SSO failure
+| System Admin / IT
+| In-app, email, SMS (critical)
+| Role/permission change
+| Security admin
+| In-app
+| Audit export completed
+| Requesting admin
+| In-app
+The shared notification service (for all modules). Modules raise an event; this service resolves template + channel + locale, renders merge fields, dispatches asynchronously with a dedupe key (one per recipient/event) and safe retries, and tracks delivery. Every user-facing notification in the platform flows through it — configured, never hard-coded.
+#H2 19. Reports & Exports
+Administration and compliance reports — the evidence base auditors and security reviews rely on. All respect admin scope; exports are themselves audited.
+| Report
+| Content
+| Key filters
+| Audit log export
+| Who changed what, when, before/after (tamper-evident)
+| date, actor, entity, action
+| Config / policy register
+| All policies with scope, value and effective date
+| key, scope, facility
+| Facility list
+| Facilities with setup status (geo-fence, calendar, policies)
+| group, status
+| Role–permission matrix
+| Roles × permissions and data scope
+| role, module
+| User access report
+| Users, their roles, scope and last login
+| facility, role, status
+| Workflow catalogue
+| All workflow definitions and versions
+| applies-to, active
+| Master-data lists
+| Each managed list with active/inactive values
+| type, facility
+| Integration health
+| Connections and their status
+| type, status
+| Segregation-of-duties review
+| Users/roles with sensitive permission combinations
+| module
+Behaviour. Interactive filters and drill-down; the audit export carries its hash-chain integrity so an auditor can verify it hasn't been altered; exports to Excel/PDF/CSV. The audit log, role matrix and user-access report are the standard compliance evidence for security, labour-law and accreditation reviews. These are admin/compliance reports; operational dashboards live in the Reports module, which reads configuration and audit data from here.
+#H2 20. Edge Cases & Error Handling
+Expected behaviour for the tricky administration cases.
+| Case
+| Expected handling
+| Deactivate a referenced master value
+| Allowed; blocks new use, keeps history; delete is refused (REFERENCED_CANNOT_DELETE)
+| Overlapping policy scopes
+| Defined precedence resolves it (most specific wins); ambiguous same-scope duplicates are blocked
+| Circular / invalid workflow
+| Rejected at save (INVALID_WORKFLOW); must be acyclic with valid roles and a terminal step
+| Effective-date in the past vs locked data
+| Rejected (EFFECTIVE_DATE_LOCKED) if it would alter already-locked records; else allowed with audit
+| Delete a role in use
+| Blocked; reassign/deactivate first
+| Grant a permission the admin lacks
+| Blocked (PERMISSION_EXCEEDS_GRANTOR)
+| SSO / IdP misconfiguration
+| Fallback to password login; clear error to admin; never a full lockout
+| Integration (gateway/bank) failure
+| Retry; mark connection degraded; alert IT; dependent sends queued
+| Audit write failure
+| The action is not confirmed as complete until its audit entry is written (audit is part of the transaction for sensitive actions)
+| Concurrent config edits
+| Optimistic concurrency (version check); second editor re-loads; no lost config
+| Template missing a merge field
+| Blocked at activation/send; never sent blank
+| Facility deactivated with active staff
+| Blocked; wind down / reassign staff first
+| Config cache stale after change
+| config.updated invalidates caches; readers get the new version
+| Super Admin misuse
+| Every Super Admin action is audited; break-glass use is reviewable
+Principle. Configuration changes are powerful, so the system is conservative: version and date every change, never delete what is referenced, never let a role exceed its grantor, and never lose the audit trail. When in doubt, block with a clear reason and keep the evidence.
+#H2 21. Acceptance Criteria & Test Scenarios
+Given/When/Then checks per feature area, mapped to the business rules (Section 16). Policy resolution, permission bounds and audit integrity are the highest-priority tests.
+Policy & master data
+Given a group default and a facility override, when a module resolves the policy for an employee at that facility, then the facility override is returned (Rule 1).
+Given a policy change effective next month, when this month's records are read, then they keep the old version (Rule 2).
+Given a referenced grade, when deletion is attempted, then it is refused and deactivation offered (Rule 3).
+Workflows
+Given a workflow with a cycle, when published, then INVALID_WORKFLOW (Rule 4).
+Given a valid reimbursement workflow, when a module starts an instance, then it advances through the configured roles with escalation.
+Roles & RBAC
+Given an admin lacking payroll permission, when they create a role granting it, then PERMISSION_EXCEEDS_GRANTOR (Rule 5).
+Given a role still assigned, when deletion is attempted, then it is blocked (Rule 15).
+Given any module API call, when made without the required permission/scope, then FORBIDDEN (Rule 14).
+Audit
+Given any config change, when it is saved, then an audit entry with actor and before/after exists (Rule 7).
+Given the audit log, when an entry is altered/deleted, then the hash chain detects it (Rule 6).
+Effective dating & templates
+Given an effective-date before a locked period, when saving a policy, then EFFECTIVE_DATE_LOCKED (Rule 10).
+Given a template with an unresolved merge field, when activating/sending, then it is blocked, not sent blank (Rule 12).
+QA coverage. Policy resolution across scopes, effective-dating, deactivation guards, workflow validation and execution, custom-role permission bounds, RBAC enforcement across modules, audit append-only + hash-chain integrity, secrets never exposed, and permission/negative tests. No critical/high defects open at sign-off.
+#H2 22. Assumptions & Open Questions (Confirm)
+Items the client must confirm before configuration is modelled. The config engine, shared services, APIs and admin console can be built in parallel against configurable rules.
+Facility list & hierarchy — the facilities, any sub-units, and how reporting rolls up.
+Policy scope levels — the exact precedence (group → facility → grade → employee) and which policies are overridable where.
+Configurable vs fixed workflows — which approval flows are admin-configurable and any that must be fixed.
+Role catalogue & segregation — the standard roles, who may create custom roles, and the segregation-of-duties rules.
+SSO / identity provider — whether SSO is used, the IdP (e.g. Azure AD) and the protocol (SAML/OAuth).
+MFA policy — whether MFA is required and the method(s).
+Notification channels & providers — which channels (email/SMS/push/WhatsApp) and the gateway providers.
+Branding & localisation — logo/colours, languages, and whether branding varies per facility.
+Document/letter templates — the set of templates and their merge fields.
+Audit retention — how long audit logs are retained and export/archival rules.
+Config-change approval — whether sensitive configuration changes themselves require approval (maker-checker).
+Secrets management — the secrets store to integrate with (e.g. cloud KMS/secrets manager).
+This is Module 7 of the series. Same 22-section structure as Modules 1–6. It is the configuration and shared-services backbone (RBAC, workflows, notifications, audit) every other module consumes. Send the next module to continue.
+","complete":true},"frame":{"slug":"a315685a-6a59-4cdc-aa49-109aedcc7101","url":"https://claude.ai/artifact/M927QBBoGgqhPNyibXzGMN","artifactUrl":"https://claude.ai/artifact/M927QBBoGgqhPNyibXzGMN"}}
+This doc takes suggestions. Rewording what is already here ("tighten", "improve", "review", "clean up", "this is clunky") → lay the changes in the doc as suggestions: guide( items = ["topic.index", "topic.suggestions"] ) first. Small fixes met on the way (a typo) go in as suggestions with them. The same when asked to suggest, propose or mark up, when the person wants to look before it goes in, and for a question that invites changes ("Any suggestions?", "What would you change?"): suggestions in the doc on this reply, not a list in chat and not comments. An ask for only an exact fix (a typo, a stated fact), new content, a delete or a move → save the edit as usual; the same in a doc you made in this chat, for a rewrite of the whole doc, when told to edit directly, and on an unattended run. While the person is in Suggesting mode, lay it as a suggestion. The person tells you in chat to go ahead with suggestions you laid on an earlier reply ("go ahead", "do the second one") → accept the ones they mean (topic.suggestions), rather than write the change again. Any other question about the doc → answer in chat.

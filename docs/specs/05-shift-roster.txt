@@ -1,0 +1,625 @@
+{"verdict":"allow","rev":23,"data":{"rev":23,"xml":"
+#H1 Flexible Shift & Roster Management — Module Specification (Hospital HRMS)
+As of  · Prepared by
+Module 5 of the Hospital HRMS. Complete developer-grade specification — rotating, night and split shifts, nurse rostering, coverage rules and shift swaps — covering all scenarios, frontend and backend, data model, APIs and inter-module links. Rostering is the operational heart of a 24×7 hospital: it drives who is on duty, feeds attendance and pays the right shift allowances.
+#H2 1. Module Overview & Purpose
+Shift & Roster Management decides who is on duty, when, and where — and makes sure every department is covered around the clock. In a 24×7 hospital this is the operational heart: it turns shift definitions and staff into published rosters, enforces minimum coverage and skill mix, handles swaps and on-call, and respects fatigue and working-hour rules. The roster then drives attendance and the shift allowances payroll pays.
+What it owns
+Shift configuration — morning, evening, night, split, 12-hour, on-call/standby and half-day shifts, with their times, grace, breaks and differentials.
+Roster building & rotation — assigning staff to shifts on a calendar, rotating fairly and automatically, with assisted auto-scheduling.
+Coverage rules & nurse rostering — minimum headcount and required skills/grade mix per shift per department, including nurse-to-bed ratios.
+Swaps & open shifts — staff-initiated shift exchanges and volunteer cover, under approval.
+Fatigue, fairness & compliance — rest between shifts, max consecutive nights, weekly-hour caps and fair night distribution.
+Where its inputs come from. Employee, department, designation and skill/grade from Core HR; approved leave from Leave (so people aren't rostered when off). It reads these by employee_id and never re-keys them.
+What it produces. The expected shift and required headcount that Attendance uses to judge timing and coverage; shift differentials, night and overtime basis for Payroll; and the published roster staff see on the app.
+Why it matters. Under-covering a ward is a patient-safety and compliance risk; over-relying on a few staff for nights burns them out. This module makes coverage explicit and enforced, rotation fair, and changes controlled.
+Design rules. Coverage minimums and rest/consecutive/cap rules are enforced, not advisory; a published roster is the source of truth and changes are audited; swaps must preserve coverage; all shift/coverage/rotation policy is configured, not hard-coded.
+Audience. Backend and frontend developers, QA, nursing/operations and HR owners.
+#H2 2. Scope & Objectives
+This module owns everything about planning and publishing who works which shift. It does not capture attendance or calculate pay — it defines the plan those modules work from.
+In scope
+| #
+| Feature area
+| Covers
+| A
+| Shift configuration
+| Shift types, times, grace, breaks, differentials, on-call, effective dating
+| B
+| Roster building & rotation
+| Calendar roster, rotation patterns, assisted auto-scheduling, publishing
+| C
+| Coverage rules & nurse rostering
+| Minimum headcount + skill/grade mix, nurse-to-bed ratios, ward rosters
+| D
+| Swaps & open shifts
+| Shift exchange, open-shift cover, on-call scheduling
+| E
+| Fatigue, fairness & compliance
+| Rest, max consecutive nights, hour caps, fair night distribution
+Out of scope (owned elsewhere)
+Capturing the actual punch → Attendance Devices & Kiosks (Module 4) and Attendance (Module 3).
+Judging lateness/overtime from real punches → Attendance (Module 3) — this module provides the expected shift it is judged against.
+Leave types, balances and approval → Leave (Module 6) — this module reads approved leave to avoid rostering someone who is off.
+Pay for shift differentials/overtime → Payroll (Module 2) — this module provides the basis.
+Objectives
+Let department heads build and publish rosters quickly for any shift pattern a hospital runs.
+Guarantee every shift meets its minimum coverage and required skill mix, or flag/block it.
+Rotate staff fairly and automatically, distributing nights and weekends evenly.
+Protect staff with enforced rest, consecutive-night and weekly-hour limits.
+Handle real-life change — swaps, open shifts, on-call, sick cover — without losing coverage.
+Boundary. This module decides the plan; Attendance records the reality against it; Payroll pays the result. Keeping them separate lets rostering rules evolve without touching attendance or pay logic.
+#H2 3. Roles & Permissions
+Rostering is a departmental responsibility: the department head / nursing superintendent builds and publishes their own department's roster. HR and admin configure shift types and policies; employees view and request swaps. Every action is backend-authorised with a data scope.
+| Action
+| Super Admin
+| HR Manager
+| Dept Head / Nursing Supt.
+| Employee
+| Configure shift types & differentials
+| ✓
+| ✓
+| –
+| –
+| Configure coverage rules & rotation patterns
+| ✓
+| ✓
+| Propose (own dept)
+| –
+| Build / edit roster
+| ✓
+| ✓
+| ✓ (own dept)
+| –
+| Run auto-schedule
+| ✓
+| ✓
+| ✓ (own dept)
+| –
+| Approve / publish roster
+| ✓
+| ✓
+| ✓ (own dept)
+| –
+| View roster
+| All
+| All
+| Own dept
+| Self + team
+| Request shift swap
+| –
+| –
+| –
+| ✓ (self)
+| Approve swap
+| ✓
+| ✓
+| ✓ (own dept)
+| – (counterpart accepts)
+| Publish / fill open shift
+| ✓
+| ✓
+| ✓ (own dept)
+| Volunteer
+| Schedule on-call
+| ✓
+| ✓
+| ✓ (own dept)
+| –
+| Override a rule (rest/coverage)
+| ✓
+| ✓
+| ✓ with reason (own dept, audited)
+| –
+| View roster reports
+| All
+| HR scope
+| Dept scope
+| Self
+| View audit log
+| ✓
+| ✓ (HR scope)
+| Own dept
+| –
+Data scope. A department head sees and edits only their department's roster and staff; HR sees all within assigned facilities; employees see their own shifts and their team's published roster, but cannot edit.
+Overrides. Some rules can be overridden by a manager with a reason (e.g. approve a shift just below minimum in an emergency); overrides are always audited and reported. Hard limits (legal maximum hours) may be non-overridable (Confirm).
+Permission model. Fine-grained permissions (shift.configure, roster.edit, roster.publish, coverage.configure, swap.approve, openshift.manage, oncall.manage, roster.override). Roles bundle them and are facility/department-scoped; swap approval follows the reporting/department line.
+#H2 4. Key Concepts & Entities
+Precise meanings used across the API, data model and UI.
+| Term
+| Meaning
+| Shift
+| A defined working block with start/end times, grace, breaks and a business date (e.g. Night 20:00–08:00).
+| Shift pattern / type
+| A reusable shift template: morning, evening, night, general, split, 12-hour, on-call/standby, half-day.
+| Split shift
+| Two separated working blocks in one day (e.g. 08:00–12:00 and 16:00–20:00).
+| On-call / standby
+| Scheduled availability outside a normal shift, with its own allowance.
+| Roster
+| The schedule assigning staff to shifts for a department over a period (week/month).
+| Assignment
+| One employee on one shift on one date — the atomic roster entry.
+| Rotation pattern
+| A repeating cycle that moves staff through shifts fairly (e.g. 7 mornings → 7 evenings → 7 nights → off).
+| Coverage rule
+| The minimum headcount and required skill/grade mix for a shift in a department.
+| Skill / grade mix
+| The required composition of a shift (e.g. 1 senior nurse + 3 staff nurses).
+| Nurse-to-bed ratio
+| Minimum nurses per occupied bed for a ward shift.
+| Weekly-off
+| An employee's rostered day(s) off in the week.
+| Shift differential
+| Extra pay for night/weekend/less-desirable shifts, passed to payroll.
+| Swap
+| Two employees exchanging shifts, with counterpart and manager approval.
+| Open shift
+| An unfilled shift published for eligible staff to volunteer for.
+| Rest rule
+| Minimum rest between two shifts for one employee.
+| Consecutive-night cap
+| The maximum number of night shifts in a row.
+| Published roster
+| An approved, locked roster visible to staff and used by other modules.
+Plan-vs-reality. A roster assignment is the expected shift; Attendance (Module 3) compares the actual punch against it. The roster is the plan; attendance is what happened.
+#H2 5. Feature Area A — Shift Configuration
+Shifts are the building blocks of every roster. They are defined once per facility and reused; a change is effective-dated so it never rewrites past rosters.
+Shift types
+| Type
+| Example
+| Notes
+| Morning / General
+| 08:00–16:00
+| Standard day shift
+| Evening
+| 14:00–22:00
+| Evening cover
+| Night
+| 20:00–08:00
+| Crosses midnight; night differential; counts toward consecutive-night cap
+| Split
+| 08:00–12:00 + 16:00–20:00
+| Two blocks, one day
+| 12-hour
+| 07:00–19:00 / 19:00–07:00
+| Long shift; counts toward hour caps
+| On-call / standby
+| availability window
+| Standby allowance; may convert to a worked shift if called in
+| Half-day
+| 08:00–12:00
+| Half the standard hours
+Per-shift settings
+Start/end times and business date handling (a midnight-crossing night belongs to one date).
+Grace (minutes before late/early counts) and break rules (paid/unpaid).
+Night window (which hours count as night) for the night differential and consecutive-night logic.
+Overtime threshold (when beyond-shift time becomes OT candidate).
+Differentials/allowances — night, weekend, shift and on-call allowances that this module tags and Payroll pays.
+Effective dating & scope
+Shift definitions are effective-dated; editing a shift creates a new version and leaves published rosters unchanged.
+Shifts can be defined per facility and made available to departments; a department uses the subset it needs.
+Validation
+End time after start (or a valid midnight-crossing night); split-shift blocks must not overlap.
+Night window must fall within the shift; grace/break must be sensible fractions of the shift.
+A differential must map to a payroll component (so Payroll can pay it).
+Payroll link. Each differential/allowance on a shift is tagged with the payroll component it feeds; when an employee works that shift, Attendance/Shifts pass the basis and Payroll applies the rate (Section 15).
+#H2 6. Feature Area B — Roster Building, Rotation & Auto-scheduling
+Department heads build the roster on a calendar grid: staff down the side, days across the top, a shift in each cell. Rotation patterns and assisted auto-scheduling fill it fairly, and a live coverage check gates publishing.
+Building & rotation
+Manual — drag a shift into a cell; the system validates double-booking, rest and coverage instantly.
+Rotation patterns — apply a repeating cycle (e.g. 7 mornings → 7 evenings → 7 nights → off) so rotation is fair and automatic across the team.
+Assisted auto-schedule — generate a draft that meets coverage, respects approved leave, and honours rest, consecutive-night and hour-cap rules, balancing nights across staff; it returns any unmet constraints to resolve.
+Publishing
+The roster is validated (coverage, rest, caps) and published; publishing locks it, notifies staff, and hands expected shifts to Attendance and differentials to Payroll.
+Post-publish changes are tracked and re-notified.
+Rule. Auto-schedule and rotation never silently break a hard rule (rest, consecutive nights, hour cap); coverage shortfalls are surfaced, not hidden.
+#H2 7. Feature Area C — Coverage Rules & Nurse Rostering
+This is what makes a hospital roster different from a generic one: every shift in a clinical department must meet a minimum headcount and the right skill mix, or the roster is flagged or blocked. It is the module's core safety function.
+Coverage rules
+Per department + shift, define the minimum headcount and the required skill/grade mix (e.g. ICU night = 1 senior nurse + 4 staff nurses + 1 technician).
+Rules can vary by day type (weekday/weekend/holiday) and by shift.
+Nurse-to-bed ratio — for wards, a minimum nurses-per-occupied-bed can drive the required headcount dynamically.
+Enforcement
+While building, the roster shows live coverage per shift (assigned vs required) with a clear warning when below minimum or missing a required role.
+On publish, a shift below its minimum is blocked unless a manager overrides with a reason (audited); hard safety minimums may be non-overridable (Confirm).
+Auto-scheduling (Section 6) tries to satisfy every coverage rule first.
+Nurse / ward rostering
+Ward rosters respect the skill mix so seniors and juniors are balanced across shifts, not all juniors on nights.
+Specialised roles (e.g. OT-trained, dialysis-trained) can be required for the shifts that need them.
+Coverage uses the current staff of the department from Core HR and their skills/grades.
+Coverage output
+The required headcount per shift is published for Attendance's live coverage board (Module 3), so managers see present-vs-required in real time.
+Rules
+A coverage rule references skills/grades that must exist in Core HR.
+Coverage is asserted only where a rule exists; shifts without a rule are not falsely marked covered/uncovered.
+Minimums and skill mix are configuration per department, not hard-coded (Confirm).
+#H2 8. Feature Area D — Shift Swaps & Open Shifts
+Real rosters change: staff swap shifts, gaps open up, and on-call must be scheduled. Each path is controlled so coverage and fatigue rules still hold.
+Shift swap
+An employee requests to swap a shift with a colleague; the counterpart accepts; the manager approves.
+At approval the system re-checks coverage and rest for both employees; if either would break, the swap is rejected.
+On approval both assignments update transactionally and both rosters (and downstream modules) reflect the change; everything is audited.
+Open shifts / cover requests
+A manager publishes an uncovered shift as an open shift to eligible staff; eligible employees volunteer; the manager confirms one.
+Used for sick cover and gaps created by late leave; keeps coverage without manual chasing.
+On-call / standby
+On-call windows are scheduled with their own allowance; if the person is called in, the standby converts to a worked shift and counts toward rest, caps and overtime.
+Rule. No swap, open-shift fill or on-call change may leave a shift below its minimum coverage or break a rest/consecutive-night rule.
+#H2 9. Feature Area E — Fatigue, Fairness & Compliance Rules
+Tired staff are a safety risk, and unfair rostering drives attrition. The module enforces rest and limits, and spreads undesirable shifts fairly.
+Fatigue / rest rules
+Minimum rest between shifts — a configurable gap (e.g. 11 hours) required between one shift's end and the next shift's start for the same employee.
+Maximum consecutive nights — a cap on night shifts in a row, after which a break/day-off is required.
+Weekly / period hour cap — a maximum of rostered hours per week/period (incl. overtime), aligned to labour law.
+Maximum consecutive working days — a cap before a weekly-off is required.
+Fairness
+Fair night/weekend distribution — rotation and auto-scheduling spread nights and weekends evenly across eligible staff; the roster shows a per-person count so imbalance is visible.
+Weekly-off fairness — weekly-offs rotated so the same people don't always work weekends.
+Compliance
+Rules are parameterised to the applicable labour law and hospital policy; hard legal maxima can be marked non-overridable.
+Rostering produces the working-hour and rest evidence needed for labour-law and accreditation (e.g. NABH/JCI) checks.
+Enforcement
+During build and on publish, an assignment that breaks a rest/consecutive/cap rule is flagged and blocked (or requires a manager override with reason where allowed); hard limits cannot be overridden.
+Auto-scheduling treats these as hard constraints it must not violate.
+Rules
+Rest, consecutive-night, consecutive-day and hour-cap checks run on every assignment, swap and auto-schedule.
+Overrides (where permitted) are audited and reported; hard legal limits are never overridable.
+All thresholds are configuration, not hard-coded (Confirm).
+#H2 10. End-to-End Scenarios & User Stories
+The full set of rostering scenarios, each with actor, steps, outcome and edge cases.
+S1 — Build a monthly ICU roster with rotation. Actor: Nursing superintendent. Applies a rotation pattern to the ICU team for next month; reviews coverage per shift; publishes. Outcome: a fair, covered roster published to staff. Edge: a shift below minimum is flagged before publish.
+S2 — Assisted auto-schedule. Actor: Dept head. Runs auto-schedule; the engine proposes a roster meeting coverage, respecting leave, rest, consecutive-night and hour caps, balancing nights. Outcome: a draft to review and adjust. Edge: infeasible (not enough staff) → returns the best partial plan + the unmet constraints.
+S3 — Coverage warning. Actor: Dept head. Removes a nurse from a night shift. Outcome: that shift drops below minimum and is flagged red; publish is blocked until fixed or overridden with reason. Edge: override requires permission and is audited.
+S4 — Shift swap. Actor: Two nurses + manager. Nurse A requests to swap her Saturday night with Nurse B; B accepts; the manager approves. Outcome: both rosters update; coverage and rest re-checked; all audited. Edge: swap would break B's consecutive-night cap → blocked.
+S5 — Open shift volunteer. Actor: Manager + staff. An uncovered night shift is published as open; eligible staff volunteer; the manager confirms one. Outcome: the shift is filled; roster updates; others notified it's taken. Edge: no eligible volunteer → escalates for manual assignment.
+S6 — On-call duty. Actor: Dept head. Schedules on-call/standby for the weekend. Outcome: on-call roster published; standby allowance tagged for payroll; if called in, it converts to a worked shift. Edge: called-in hours count toward rest/caps.
+S7 — Rest-rule violation blocked. Actor: Dept head (attempted). Tries to roster a doctor on a morning shift right after a night. Outcome: blocked — minimum rest not met; the system explains why. Edge: emergency override (if allowed) is audited; hard legal limits cannot be overridden.
+S8 — Publish & notify. Actor: Dept head. Publishes the approved roster. Outcome: it locks; staff are notified of their shifts; Attendance gets expected shifts and required headcounts; Payroll gets the differential basis. Edge: post-publish changes are tracked and re-notified.
+S9 — Leave approved after publish. Actor: System. A nurse's leave is approved for a day she's rostered. Outcome: her shift becomes an open/cover gap; the manager is alerted to arrange cover. Edge: coverage may drop below minimum → flagged.
+S10 — Last-minute sick cover. Actor: Manager. A nurse calls in sick for tonight. Outcome: the manager publishes an open shift or reassigns; coverage preserved; change audited. Edge: no cover available → escalation and coverage-breach record.
+S11 — Transfer mid-roster. Actor: HR (Core HR event). A nurse transfers to another ward mid-month. Outcome: her future assignments in the old ward are released; the new ward can roster her from the effective date. Edge: released shifts become gaps to fill.
+S12 — Night across midnight. Actor: Night nurse. Rostered 20:00–08:00. Outcome: the shift is one assignment on its business date; feeds Attendance as one session and the night differential to Payroll. Edge: consecutive-night cap counts it correctly.
+#H2 11. Data Model (MongoDB)
+This module owns the shift, roster and swap collections. A roster_assignment is the atomic plan entry that Attendance and Payroll read.
+| Collection
+| Purpose
+| Key fields
+| shifts
+| Shift definitions
+| code, name, type, start, end, crosses_midnight, grace, breaks, night_window, ot_threshold, differentials[], facility_id, effective_from
+| rotation_patterns
+| Reusable rotation cycles
+| name, sequence[] (shift/off per step), cycle_length, department_scope
+| coverage_rules
+| Min headcount + skill mix
+| department_id, shift_code, day_type, min_headcount, skill_mix[], nurse_bed_ratio
+| rosters
+| A department's roster for a period
+| department_id, facility_id, period, status (draft/published), published_at, version
+| roster_assignments
+| One employee on one shift/date
+| roster_id, employee_id, date, shift_code, status, source (manual/auto/swap), oncall
+| swap_requests
+| Shift exchanges
+| from_emp, to_emp, from_assignment, to_assignment, status, approvals[]
+| open_shifts
+| Unfilled shifts for volunteers
+| roster_id, date, shift_code, eligibility, status, filled_by
+| oncall_schedules
+| On-call duty
+| department_id, employee_id, window, status
+roster_assignment document (shape)
+Relationships. employee_id / department_id reference Core HR; shift_code references shifts; coverage_rules reference skills/grades in Core HR; assignments are read by Attendance (expected shift) and Payroll (differentials).
+Indexing
+roster_assignments: unique on (employee_id + date + shift_code) to prevent double-booking; index on (roster_id), (department_id + date) for coverage; (employee_id + date) for rest checks.
+rosters: (department_id + period) unique per version; coverage_rules: (department_id + shift_code + day_type).
+swap_requests / open_shifts: by status and department.
+Integrity. Publishing a roster and applying swaps run in transactions (assignment + status + events); a published roster is versioned — edits create tracked changes; double-booking and rest/coverage violations are prevented at write time, not just in the UI.
+#H2 12. API Specification
+REST under /api/v1, JWT-authenticated, authorised by role + department scope. Roster generation runs as a background job; publish and swaps are transactional.
+| Method & path
+| Purpose
+| GET/POST/PATCH /shifts
+| Manage shift definitions
+| GET/POST/PATCH /coverage-rules
+| Manage coverage rules
+| GET/POST /rotation-patterns
+| Manage rotation patterns
+| GET/POST /rosters
+| List / create a roster (department + period)
+| POST /rosters/{id}/generate
+| Auto-schedule / apply rotation (job)
+| POST /rosters/{id}/assignments · DELETE /assignments/{id}
+| Add / remove an assignment
+| GET /rosters/{id}/coverage
+| Live coverage vs required per shift
+| POST /rosters/{id}/publish
+| Validate and publish (locks)
+| GET /rosters/me · GET /rosters/team
+| Employee / manager views
+| POST /swaps · POST /swaps/{id}/accept · POST /swaps/{id}/approve
+| Swap lifecycle
+| POST /open-shifts · POST /open-shifts/{id}/volunteer · POST /open-shifts/{id}/confirm
+| Open-shift cover
+| GET/POST /oncall
+| On-call scheduling
+| GET /rosters/reports/{key}
+| Coverage, fairness, OT projection
+Sample — generate roster
+Sample — swap
+Conventions. Errors (COVERAGE_BELOW_MIN, REST_VIOLATION, CONSECUTIVE_NIGHTS_EXCEEDED, HOUR_CAP_EXCEEDED, DOUBLE_BOOKED, ROSTER_LOCKED, FORBIDDEN). Generation is idempotent per job; OpenAPI auto-generated by FastAPI.
+#H2 13. Frontend Specification
+The web roster builder (React) is where managers plan; the mobile app (React Native) is where staff see their shifts and request swaps.
+Web roster builder (React)
+| Screen
+| Purpose
+| Roster grid
+| Staff rows × day columns; drag-drop a shift into a cell; colour by shift type; per-shift coverage bar
+| Coverage panel
+| Live assigned-vs-required per shift; red when below minimum or missing a role
+| Rotation / auto-schedule
+| Apply a rotation pattern or run auto-schedule; review the draft and unmet constraints
+| Publish
+| Validate (coverage, rest, caps) then publish; shows blockers and override option
+| Swap & open-shift management
+| Approve swaps; publish/confirm open shifts
+| Shift & coverage admin
+| Define shift types, differentials, coverage rules (HR/admin)
+Web behaviour
+Drag-drop assignment with instant validation (double-booking, rest, coverage) and inline warnings.
+The coverage bar and fairness counts (nights per person) update live as cells change.
+Publish is gated: blockers (below-min coverage, rule violations) must be resolved or overridden (with reason, if permitted).
+Rotation apply and auto-schedule show a diff before committing.
+Mobile app (React Native)
+| Screen
+| Purpose
+| My roster
+| Upcoming shifts calendar; shift details; change alerts
+| Request swap
+| Pick my shift + a colleague/their shift; send; track status
+| Open shifts
+| Browse eligible open shifts; volunteer
+| On-call
+| My on-call windows
+| Approvals (managers)
+| Approve swaps / confirm open shifts on the go
+UI states. Loading skeletons, empty, error (retry); generating (job progress); published (locked badge); coverage colour states (ok/warning/below-min); conflict indicators on cells.
+Role-based rendering. Employees view their roster and request swaps/volunteer; managers build/publish within their department; HR/admin configure. The API enforces all of it.
+Accessibility & performance. The grid is keyboard-navigable and handles large departments; colour is paired with icons/labels (not colour alone) for coverage states; mobile works offline for viewing the last-synced roster; WCAG 2.1 AA; org timezone.
+#H2 14. Backend Specification (FastAPI)
+FastAPI + Pydantic over MongoDB (Motor). The core is a constraint-aware scheduling engine plus a validation layer that enforces coverage and fatigue rules on every write.
+Layers
+Routers — /shifts, /rosters, /swaps, /open-shifts, /oncall; thin, delegate.
+Services — ShiftService, RosterService, RotationEngine, AutoScheduler, ConstraintValidator, CoverageService, SwapService, OpenShiftService, OnCallService, PublishService.
+Repositories — per-collection access.
+Schemas — Pydantic models for shifts, assignments, swaps.
+Auth/RBAC — permission + department scope on every call.
+Events / outbox — reliable publication of roster events.
+Rotation & auto-scheduling
+RotationEngine applies a rotation pattern deterministically across the period.
+AutoScheduler treats coverage (headcount + skill mix) as objectives and rest/consecutive-night/hour-cap as hard constraints, respecting approved leave; it runs as a background job and returns a draft plus any unmet constraints (it never silently violates a hard rule). Implementable as a constraint solver / heuristic; deterministic given inputs for reproducibility.
+Constraint validator (on every write)
+Every assignment, swap, auto-schedule result and publish passes through ConstraintValidator: no double-booking, minimum rest, consecutive-night and hour caps, and coverage minimums. Violations are returned with a clear reason; overrides (where permitted) are recorded.
+Swap & open-shift workflow
+SwapService runs request → counterpart accept → manager approve, re-validating coverage and rest at approval, applying both assignment changes transactionally.
+OpenShiftService publishes gaps, collects volunteers, and confirms one, updating the roster transactionally.
+Publish & conflict detection
+PublishService validates the whole roster, locks it (versioned), and emits events. It also reacts to Leave events: an approved leave on a published shift turns that assignment into a gap and alerts the manager.
+Transactions & integrity. Publish and swaps are transactional; unique index prevents double-booking; a published roster is versioned and changes are tracked.
+Events emitted. roster.published, shift.assigned, shift.changed, swap.requested, swap.approved, openshift.published, openshift.filled, coverage.below_min, oncall.scheduled (consumers in Section 15).
+#H2 15. Inter-Module Integration
+The roster is the plan the hospital runs on. It reads who and what it can schedule from Core HR and Leave, and publishes the plan to Attendance, Payroll and staff.
+Data & events exchanged
+| Direction
+| Module
+| Exchanged
+| Input
+| Core HR
+| employee, department, designation, skills/grade; reacts to transfer/suspend/separate
+| Input
+| Leave
+| approved leave, so staff aren't rostered when off; reacts to late approvals
+| Output
+| Attendance (Module 3)
+| expected shift per employee/day and required headcount for coverage
+| Output
+| Payroll (Module 2)
+| shift differentials, night and on-call basis for a worked shift
+| Output
+| ESS / Mobile App
+| the published roster, shift changes and open shifts
+Contract. The roster provides the expected shift Attendance judges reality against, and the differential basis Payroll pays; it reads Core HR and Leave as authoritative. It never records actual attendance or sets pay rates — it defines the plan.
+#H2 16. Business Rules & Validations
+Authoritative rules the backend enforces, numbered for reference from tests (Section 21).
+No double-booking. An employee cannot hold two overlapping assignments; enforced by a unique index at write time.
+Minimum rest. Two shifts for the same employee must respect the configured minimum rest gap; violations are blocked.
+Consecutive-night cap. Night shifts in a row cannot exceed the configured maximum.
+Hour cap. Rostered hours per week/period (incl. overtime) cannot exceed the configured/legal maximum.
+Consecutive-day cap. Working days in a row cannot exceed the configured maximum before a weekly-off.
+Coverage minimum. A shift below its minimum headcount or missing a required skill/role is flagged and cannot be published unless overridden (where permitted).
+Swap preserves rules. A swap is approved only if, after it, both employees still satisfy coverage, rest and consecutive-night rules.
+Leave collision. An employee on approved leave cannot be rostered; a leave approved after publish turns the assignment into a gap and alerts the manager.
+Published = source of truth. A published roster is versioned and locked; edits create tracked changes and re-notify affected staff.
+Night business date. A midnight-crossing night is one assignment on its business date and counts once toward caps.
+Overrides audited; hard limits firm. Permitted overrides (e.g. emergency below-min) require a reason and are audited; hard legal limits (max hours/rest) are non-overridable.
+Shift differentials to payroll. Each worked shift's differentials/night/OT basis is tagged for Payroll; no pay rate is set here.
+Effective dating. Shift and coverage-rule changes are effective-dated and never alter already-published rosters.
+Department scope. Managers edit only their department's roster; coverage/skills reference Core HR.
+Audit. Roster edits, publishes, swaps, open-shift fills, on-call and overrides are audited with actor and before/after.
+#H2 17. Security, Privacy & Audit
+The roster is operationally sensitive (who is where, when) and affects pay and safety, so changes are controlled, scoped and fully traceable.
+Access control & scope
+Backend-enforced RBAC with department scope: a manager builds and publishes only their own department's roster; employees view their shifts and their team's published roster but cannot edit.
+Configuration of shift types, differentials and coverage rules is restricted to HR/admin.
+Integrity
+A published roster is versioned and locked; edits create tracked changes, never silent rewrites.
+Rule enforcement (coverage, rest, caps, double-booking) happens server-side at write time — the UI cannot bypass it.
+Fairness transparency
+Night/weekend counts per person are visible so rostering is demonstrably fair; auto-schedule decisions are explainable (which constraints drove them).
+Audit trail
+Every roster edit, publish, swap (request/accept/approve), open-shift fill, on-call change and rule override is audited with actor, timestamp, before/after and the reason for any override.
+Overrides and coverage breaches are reportable for safety and labour-law review.
+Privacy
+The roster contains staff work schedules (personal data); it is shown only within scope and retained per policy. It holds no clinical/patient data.
+Compliance. Working-hour, rest and coverage evidence supports labour-law and accreditation (NABH/JCI) audits. Logging: no sensitive personal data beyond what the schedule requires; no secrets in logs.
+#H2 18. Notifications & Events
+This module raises roster events for other modules and notifications to staff and managers via the shared notification service.
+Events (for other modules)
+| Event
+| Raised when
+| Main consumers
+| roster.published
+| A roster is published/locked
+| Attendance (expected shifts), ESS/Mobile
+| shift.assigned / shift.changed
+| An assignment is added/changed
+| Attendance, Payroll (differential basis), Employee
+| coverage.below_min
+| A shift drops below minimum
+| Manager alerts, Monitoring
+| swap.approved
+| A swap completes
+| Attendance, Payroll, both employees
+| openshift.published / openshift.filled
+| Open shift created / filled
+| Eligible staff, Manager
+| oncall.scheduled
+| On-call duty set
+| Payroll (standby allowance), Employee
+User notifications
+| Notification
+| Recipients
+| Channels
+| New roster published
+| All rostered staff
+| Push, in-app
+| Your shift changed
+| Affected employee
+| Push, in-app
+| Swap request to review
+| Counterpart, then manager
+| Push, in-app
+| Swap decision
+| Requesting employee
+| Push, in-app
+| Open shift available
+| Eligible staff
+| Push, in-app
+| Coverage below minimum
+| Manager / superintendent
+| In-app, email, SMS (critical)
+| On-call duty assigned
+| Employee
+| Push, in-app
+| Leave created a roster gap
+| Manager
+| In-app, email
+Delivery. Notifications dispatch asynchronously with a dedupe key (one per recipient/event) and safe retries. Coverage-breach and sick-cover alerts are time-sensitive and may use SMS for critical shifts. Publishing notifies all affected staff of their new shifts. Templates and channel preferences are configured in Company Administration.
+#H2 19. Reports & Exports
+All reports respect department/role scope; exports are audited. They are produced from published rosters so they match what staff and other modules see.
+| Report
+| Content
+| Key filters
+| Duty roster
+| Published roster for a department/period (printable)
+| department, period
+| Coverage vs required
+| Assigned vs required headcount per shift; breaches
+| period, department, shift
+| Night-shift distribution
+| Nights per person; fairness/imbalance
+| period, department
+| Weekend/weekly-off fairness
+| Weekend shifts and offs per person
+| period, department
+| Overtime projection
+| Rostered hours beyond shift; projected OT
+| period, department
+| Swap history
+| Swaps requested / approved / rejected
+| period, employee
+| On-call schedule
+| On-call windows and called-in conversions
+| period, department
+| Understaffing incidents
+| Shifts published/worked below minimum (with overrides)
+| period, facility
+| Rule-override log
+| Rest/coverage overrides, by whom and why
+| period, department
+Behaviour. Interactive filters and drill-down to a shift/assignment; the duty roster exports to PDF/print for notice boards; data exports to Excel/CSV. Coverage, fairness and understaffing feed the operations/leadership dashboards (owned by the Reports module, sourced here). Overtime projection gives Payroll and finance an early view of cost before the period closes.
+#H2 20. Edge Cases & Error Handling
+Expected behaviour for the tricky rostering cases.
+| Case
+| Expected handling
+| Understaffed shift
+| Flag below-min; block publish unless overridden (reason, audited); hard safety minimum non-overridable
+| Double-booking
+| Rejected at write (DOUBLE_BOOKED) via unique index
+| Swap breaks coverage / rest
+| Rejected (COVERAGE_BELOW_MIN / REST_VIOLATION); swap not applied
+| Leave approved after publish
+| Assignment becomes a gap; manager alerted; coverage re-checked and flagged if below min
+| Night across midnight
+| One assignment on its business date; counts once toward caps
+| Last-minute sick cover
+| Manager publishes open shift or reassigns; coverage preserved; audited; no cover → escalation + breach record
+| Transfer mid-roster
+| Future assignments in old department released; new department rosters from the effective date
+| Auto-schedule infeasible
+| Return best partial roster + explicit unmet constraints; never silently violate a hard rule
+| Concurrent roster edits
+| Optimistic concurrency (version check); second editor re-loads; no lost updates
+| Rest/consecutive-night violation
+| Blocked with a clear reason; override only where permitted and audited
+| Hour cap exceeded
+| Blocked (HOUR_CAP_EXCEEDED); legal maximum non-overridable
+| On-call converted to worked shift
+| Called-in time counts toward rest/caps and overtime basis
+| Edit after publish
+| Allowed as a tracked change with re-notification; the lock prevents silent edits
+| Downstream event delivery fails
+| Outbox + retry; consumers idempotent
+Principle. Patient safety and staff wellbeing come first: never publish a roster that silently breaks coverage or a hard fatigue limit. When the plan can't satisfy the rules, surface exactly what's unmet and let a manager decide — with an audited override where the rule permits one.
+#H2 21. Acceptance Criteria & Test Scenarios
+Given/When/Then checks per feature area, mapped to the business rules (Section 16). Coverage enforcement and fatigue-rule blocking are the highest-priority tests.
+Shift config & rotation
+Given a night shift 20:00–08:00, when rostered, then it is one assignment on its business date (Rule 10).
+Given a rotation pattern, when applied, then staff cycle through shifts as defined, with nights spread fairly.
+Coverage & nurse rostering
+Given an ICU night rule of 1 senior + 4 staff nurses, when only 3 staff nurses are assigned, then the shift is flagged below-min and publish is blocked (Rule 6).
+Given a required specialised skill, when no one with it is on the shift, then coverage is not satisfied.
+Fatigue & fairness
+Given a night then a morning within the rest gap, when assigned, then blocked for rest violation (Rule 2).
+Given the consecutive-night cap, when exceeded, then blocked (Rule 3).
+Given the hour cap, when exceeded, then blocked and non-overridable for the legal maximum (Rule 4, 11).
+Swaps & open shifts
+Given a swap that preserves coverage and rest, when counterpart and manager approve, then both rosters update transactionally (Rule 7).
+Given a swap that would breach a rule, when submitted, then it is rejected.
+Given an open shift, when an eligible employee volunteers and the manager confirms, then the roster fills and others are notified.
+Publish, leave & permissions
+Given a published roster, when an edit is made, then it is a tracked change with re-notification (Rule 9).
+Given leave approved on a published shift, when processed, then the shift becomes a gap and the manager is alerted (Rule 8).
+Given a manager, when they edit another department's roster, then FORBIDDEN (Rule 14).
+Auto-schedule
+Given insufficient staff, when auto-schedule runs, then it returns a best partial roster and the explicit unmet constraints, never a hidden hard-rule violation (Rule 11).
+QA coverage. Coverage/skill-mix enforcement, rest/consecutive-night/hour-cap blocking, double-booking prevention, swap coverage preservation, publish lock + tracked changes, leave-collision handling, rotation fairness, auto-schedule feasibility, and permission/negative tests. No critical/high defects open at sign-off.
+#H2 22. Assumptions & Open Questions (Confirm)
+Items nursing/operations and HR must confirm before policy-dependent logic is implemented. The shift/roster engine, APIs and UI can be built in parallel against configurable rules.
+Shift definitions — exact shift types, times, grace, breaks and night windows per department.
+Rotation patterns — the cycles used (e.g. 7-7-7-off) and which departments use which.
+Coverage minimums & skill mix — minimum headcount and required roles per shift per department.
+Nurse-to-bed ratios — whether ratios drive required headcount and the values per ward.
+Rest rule — minimum gap between shifts.
+Consecutive-night cap — max nights in a row and the required break after.
+Hour caps — weekly/period maximum hours and which are legal (non-overridable) vs policy.
+Consecutive-day cap — max working days before a weekly-off.
+Swap policy — who approves, eligibility, and limits.
+Open-shift eligibility — who can volunteer and how one is confirmed.
+On-call rules — standby allowance, call-in conversion, rest impact.
+Auto-schedule objectives — priorities (coverage first, fairness, cost) and whether it is advisory or can publish.
+Override policy — which rules a manager may override and which are hard limits.
+Publish cadence — how far ahead rosters are published and the change/notice policy.
+This is Module 5 of the series. Same 22-section structure as Modules 1–4. It feeds Attendance (expected shift, required coverage) and Payroll (shift differentials). Send the next module to continue.
+","complete":true},"frame":{"slug":"690ed5ab-eead-41c1-8ab2-87d4d4ac0326","url":"https://claude.ai/artifact/DySBcq4jtLBf2Wtd5Uduss","artifactUrl":"https://claude.ai/artifact/DySBcq4jtLBf2Wtd5Uduss"}}
+This doc takes suggestions. Rewording what is already here ("tighten", "improve", "review", "clean up", "this is clunky") → lay the changes in the doc as suggestions: guide( items = ["topic.index", "topic.suggestions"] ) first. Small fixes met on the way (a typo) go in as suggestions with them. The same when asked to suggest, propose or mark up, when the person wants to look before it goes in, and for a question that invites changes ("Any suggestions?", "What would you change?"): suggestions in the doc on this reply, not a list in chat and not comments. An ask for only an exact fix (a typo, a stated fact), new content, a delete or a move → save the edit as usual; the same in a doc you made in this chat, for a rewrite of the whole doc, when told to edit directly, and on an unattended run. While the person is in Suggesting mode, lay it as a suggestion. The person tells you in chat to go ahead with suggestions you laid on an earlier reply ("go ahead", "do the second one") → accept the ones they mean (topic.suggestions), rather than write the change again. Any other question about the doc → answer in chat.

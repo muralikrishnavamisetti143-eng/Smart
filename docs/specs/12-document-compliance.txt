@@ -1,0 +1,553 @@
+{"verdict":"allow","rev":23,"data":{"rev":23,"xml":"
+#H1 Hospital HRMS — Module 12: Document & Compliance Management
+#H3 Developer Specification
+Prepared by Krishns ·
+Part of the Hospital HRMS documentation set. This module is the document repository and compliance backbone — credentials, licence expiry, statutory compliance and e-signature — and it gates fitness-to-work across scheduling.
+#H2 1. Module Overview
+The Document & Compliance Management module is the Hospital HRMS's document repository and compliance backbone. In a hospital, letting an unlicensed or lapsed-credential clinician work is a patient-safety and legal failure, so this module does more than store files — it tracks every clinical credential and licence, verifies them, watches their expiry, and gates fitness-to-work so a lapsed required credential blocks assignment to duties.
+It covers five responsibilities:
+Document repository — secure, versioned storage of employee and organisational documents (contracts, IDs, qualifications, policies, letters) with typed metadata, access control and retention.
+Credential & licence management — clinical licences, registrations and certifications: capture, verification against the issuing authority, validity and expiry tracking, and mapping to role requirements.
+E-signature & document workflows — issuing, acknowledging, signing and countersigning documents, with tamper-evident evidence and a legal audit trail.
+Statutory & regulatory compliance — a catalog of per-role/facility requirements, compliance registers, policy-acknowledgement campaigns, and accreditation/inspection audit packs.
+Expiry, renewal & alerts — an engine that scans validity, alerts ahead of expiry, drives renewal, and enforces the fitness-to-work gate.
+Design principles. Documents are versioned and immutable once signed; credentials are verified by authorised roles and, where required, primary-source verified; a required credential that lapses blocks scheduling (enforced via Flexible Shift & Roster); everything is encrypted, access-controlled and audited; and compliance figures are the certified source for the Reporting module's compliance reports. This module is the credential/compliance authority referenced by [[hospital-hrms-project]]'s other specs.
+#H2 2. Scope
+In scope
+Document repository — upload/capture, document types and metadata, versioning, access control, search, bulk operations, and templates.
+Credential & licence management — capture, verification (including primary-source where required), validity/expiry tracking, and mapping to role requirements.
+Expiry, renewal & alerts — the validity engine, configurable lead-time alerts, escalation, renewal workflow, and automatic status transitions.
+Fitness-to-work gating — raising/clearing a block that prevents scheduling or assignment when a required credential lapses (enforced in Shifts/Attendance).
+E-signature & document workflows — issue, acknowledge, sign, countersign, multi-party routing, and tamper-evident evidence.
+Statutory & regulatory compliance — requirements catalog, compliance registers, policy-acknowledgement campaigns, and accreditation/inspection audit packs.
+Retention & legal hold — retention policies, purge, and holds that override purge.
+Out of scope
+Payroll statutory calculation — owned by Payroll; this module tracks related documents/compliance, not the maths.
+Recruitment ATS / candidate documents pre-hire — owned by Recruitment & Onboarding; the verified onboarding credential pack is handed over to this module on activation.
+Training delivery / LMS — training content and completion are owned by Performance; this module tracks certification validity/expiry it reports.
+External regulator submission portals — this module produces the packs/returns; submitting them to a regulator's portal is a manual/integration step outside scope.
+General enterprise DMS — scope is HR/compliance documents, not organisation-wide file management.
+Boundary rule. This module is the system of record for credentials, compliance status and HR documents, and the authority for the fitness-to-work gate; the actual work decisions (rostering, duties) are enforced by the modules that consume that gate.
+#H2 3. Roles & Permissions
+Roles and scope come from Company Administration; sensitive documents (health, disciplinary, identity) carry extra restriction beyond the base role.
+| Role
+| Can do
+| Employee
+| View own documents and credentials, see own expiry status, upload/renew own credentials, acknowledge and e-sign documents sent to them
+| Manager
+| View team members' credential status and compliance flags (not sensitive document contents), see fitness-to-work blocks affecting their roster
+| HR Officer / HR Admin
+| Manage employee documents, issue documents for signature, run acknowledgement campaigns, view compliance status across assigned facilities
+| Credentialing Officer
+| Verify credentials/licences (incl. primary-source), approve/reject, manage issuing authorities and role requirements
+| Compliance Officer
+| Own the compliance requirements catalog, monitor registers, manage audit packs, manage retention policies and legal holds
+| Facility Admin
+| All document/compliance operations within their facility
+| Auditor (read-only)
+| Read compliance registers, documents and audit trail for assigned scope; no edits
+| Super Admin / HR Head
+| Full access across facilities; configure document types, blocking rules, templates
+Permission mechanics
+Scope: every view/action is limited to the user's facility/department/reporting-line; employees are limited to self.
+Sensitive-document access: health, disciplinary and identity documents require an explicit grant on top of the role; access to them is itself audited.
+Separation of duties: the person who uploads a credential is not necessarily the one who verifies it; verification is restricted to credentialing roles; certain documents require a countersignatory distinct from the signer.
+Verification authority: only credentialing/compliance roles can change a credential's verified status; employees can submit and renew but not self-verify.
+Fitness-to-work override: clearing or overriding a credential block is a restricted, audited action with a recorded reason.
+Audit: all document views, downloads, uploads, verifications, signatures, acknowledgements and block changes are logged to the shared audit service in [[hospital-hrms-project]]'s Company Administration module.
+#H2 4. Key Concepts
+| Concept
+| Meaning
+| Document
+| A stored file (contract, ID, qualification, policy, letter) with typed metadata, owner, access rules and retention.
+| Document type
+| A category that defines required metadata, access level, retention and whether signing/acknowledgement applies.
+| Version
+| An immutable revision of a document; a new upload creates a new version, and a signed version can never be altered.
+| Credential
+| A qualification the organisation tracks — a licence, professional registration, or certification — with validity dates and a status.
+| Licence / Registration
+| A credential issued by an external authority (e.g. nursing/medical council) that permits practice.
+| Issuing authority
+| The body that grants a credential; the reference point for verification and renewal.
+| Verification
+| Confirming a credential is genuine and current; primary-source verification checks directly with the issuing authority.
+| Validity / Expiry
+| The date range a credential is valid; expiry drives alerts, status transitions and the fitness-to-work gate.
+| Renewal
+| Replacing an expiring/expired credential with a new valid period, with its own verification.
+| E-signature
+| A legally recorded electronic signature on a document, with tamper-evident evidence (who, when, what, how).
+| Acknowledgement
+| A recorded confirmation that a person has read/accepted a document or policy (lighter than a signature).
+| Compliance requirement
+| A rule that a role/facility must satisfy — a required credential, mandatory document, or training — to be compliant.
+| Compliance register / status
+| The current compliant/non-compliant state of people against requirements, by facility/role.
+| Retention policy / Legal hold
+| How long a document is kept before purge; a hold suspends purge for legal/audit reasons.
+| Fitness-to-work gate
+| A block raised when a required credential is missing/expired, preventing scheduling or assignment until cleared.
+| Audit pack
+| A compiled, point-in-time set of documents/registers for an accreditation or inspection.
+#H2 5. Feature Area A — Document Repository & Management
+The repository is the secure home for every HR and compliance document, organised by typed metadata rather than folders, so the same document is findable by person, type, facility or status.
+Capture & upload
+Upload from web (drag-drop, multi-file) or capture on mobile via camera (photograph a certificate/ID).
+Each document is assigned a document type that sets its required metadata, access level, retention and whether it needs signing/acknowledgement.
+Optional OCR/classification extracts text and suggests type/metadata (e.g. reads a licence number and expiry) for the uploader to confirm.
+Uploads are virus-scanned before they become available; file type/size limits enforced.
+Metadata & organisation
+Typed metadata: owner (employee), facility/department, document type, issue/expiry dates, reference numbers, tags.
+Links to the related entity — an employee, a credential, a contract, a policy campaign.
+Versioning
+A re-upload creates a new version; history is preserved and viewable.
+A version that has been signed or acknowledged is immutable — it can be superseded by a new version but never altered or deleted while under retention/hold.
+Access & search
+Access follows the document type's level and the user's scope; sensitive types need an extra grant.
+Full-text and metadata search within the user's scope (by person, type, expiry window, status).
+Every view/download is audited.
+Templates
+Document templates with merge fields (employee name, role, dates) generate letters/contracts for issuing and signing.
+Storage & retention
+Files live in encrypted object storage; the database holds metadata and a storage reference, never the bytes.
+Each document follows its type's retention policy; purge is automatic at end of retention unless a legal hold applies.
+Bulk operations
+Bulk upload/import (e.g. migrate existing personnel files), bulk issue (send a policy to many for acknowledgement), and bulk export for an audit pack — all scope- and permission-checked.
+#H2 6. Feature Area B — Credential & Licence Management
+This is the clinical heart of the module: tracking the licences, registrations and certifications that permit people to practise, and making sure a lapsed one never goes unnoticed.
+What is tracked
+Licences & registrations — professional licences and council registrations that legally permit practice (e.g. nursing/medical registration).
+Certifications — role- or task-specific certifications (e.g. BLS/ACLS, radiation safety), including those sourced as training completions from Performance.
+Each credential records: type, number, issuing authority, issue and expiry dates, scope/role mapping, attached evidence document, and current status.
+Capture & verification
+Captured by the employee (with evidence) or handed over from Recruitment & Onboarding as the verified onboarding pack on activation.
+A credentialing officer verifies it — confirming authenticity and currency; primary-source verification checks directly with the issuing authority where policy requires.
+Verification is a separated duty: the submitter cannot self-verify; approve/reject is restricted and audited.
+Role requirements
+Requirements map credentials to roles/positions (e.g. ICU nurse requires valid registration + BLS). A person is compliant for a role only when all required credentials are present, verified and valid.
+Lifecycle & status. A credential moves through a defined lifecycle — captured, verified/active, expiring soon, and then either renewed back to active or expired and (if required for the role) restricted, which raises the fitness-to-work block. The diagram shows the states and transitions; expiry handling and the gate are detailed in Feature Area E.
+#H2 7. Feature Area C — E-signature & Document Workflows
+Many HR documents must be signed or formally acknowledged — contracts, policy updates, undertakings, consent forms. This area issues them, routes them for signature, and captures tamper-evident evidence that holds up to audit.
+Issuing a document
+Generate from a template with merge fields (employee name, role, dates, terms) or upload a prepared file.
+Define the signing workflow: who signs, in what order, and who countersigns (e.g. employee signs, then HR countersigns).
+Send to the signer(s) via the portal and mobile app, with a notification and deadline.
+Signing & acknowledgement
+E-signature — the signer reviews the document, authenticates, and signs; the system records who, when, from where, and the exact document version.
+Acknowledgement — a lighter confirmation (“I have read and understood”) for policies and notices, also recorded.
+Multi-party routing — sequential or parallel signers; countersignature by a distinct authorised role.
+Reminders are sent until completion or deadline; status is visible to the issuer.
+Evidence & validity
+Each signature produces an evidence record: signer identity, authentication method, timestamp, IP/device, document hash, and the signing event trail.
+The signed version is sealed and immutable — the hash binds the signature to that exact content; any later change requires a new version and new signatures.
+Evidence is retained with the document and surfaced in the audit trail; it is designed to meet the organisation's accepted e-signature legal standard.
+Workflow states
+Draft → Sent → (Viewed) → Signed/Acknowledged → Completed, or Declined/Expired — each transition is recorded.
+On mobile. Employees review and sign/acknowledge on the phone via the ESS app; the experience is the same evidence-grade flow, with the signed PDF available to download afterward.
+Boundary. Whether the platform uses a built-in e-signature capability or an integrated provider is a configuration choice (see Open Questions); either way the evidence and immutability rules above apply.
+#H2 8. Feature Area D — Statutory & Regulatory Compliance
+This area turns scattered obligations into a managed, measurable state: what each role and facility must have, who satisfies it, and what's missing — ready for an inspector.
+Compliance requirements catalog
+A catalog of requirements, each defining: what is required (a credential, a mandatory document, or a training), to whom it applies (role, department, facility, employment type), whether it is blocking (lapse stops work) or advisory, and its renewal/validity rule.
+Requirements are versioned and effective-dated so a rule change is auditable and past states are reproducible.
+Compliance evaluation & registers
+The engine continuously evaluates each person against their applicable requirements and records a compliant / non-compliant / expiring status.
+Registers present this by facility, department and role — who is fully compliant, who has gaps, and which items are expiring.
+Non-compliance on a blocking requirement raises the fitness-to-work gate (Feature Area E).
+Policy acknowledgement campaigns
+Issue a policy or notice to a target population and track acknowledgement completion; chase outstanding acknowledgements; record who acknowledged which version and when.
+Useful for updated clinical protocols, safety policies, codes of conduct.
+Mandatory documents & trainings
+Define documents every employee (or role) must hold (e.g. signed contract, ID, immunisation record) and mandatory trainings whose certifications this module tracks for expiry (completions sourced from Performance).
+Accreditation & inspection audit packs
+Compile a point-in-time audit pack for an accreditation body or inspection: selected registers, credential evidence, policy acknowledgements and documents, scoped to a facility and date.
+Packs are reproducible (snapshot-based) and their generation/export is audited.
+Certified source. Compliance status computed here is the certified source for the Reporting module's compliance reports — the two always reconcile. This module owns the compliance state; Reporting formats and distributes it.
+#H2 9. Feature Area E — Expiry, Renewal & Alerts
+The whole point of tracking credentials is to act before they lapse, and to stop unsafe work if they do. This area is the engine that watches validity, warns in time, drives renewal, and enforces the fitness-to-work gate.
+Expiry / validity engine
+A scheduled scan evaluates every credential, mandatory document and tracked training against its expiry date and moves it through statuses: active → expiring soon → expired.
+Statuses are kept current continuously, not only when someone opens a screen.
+Configurable alerts & escalation
+Lead-time alerts are configurable per requirement/credential type (e.g. remind at 90, 60, 30, 7 days before expiry) and target the employee, their manager, and the credentialing/compliance officer.
+Escalation — if an item stays unactioned as expiry nears, alerts escalate up the chain and in frequency.
+Alerts are delivered via the shared channels (in-app, push, email) and surface on dashboards.
+Renewal workflow
+An employee (or officer) submits the renewed credential with new evidence; a credentialing officer re-verifies; on success the validity period rolls forward and status returns to active.
+Renewal history is preserved; the prior period remains on record.
+Fitness-to-work gating
+When a blocking required credential expires (or is missing), the module raises a fitness-to-work block on that person for the affected role/duties.
+Flexible Shift & Roster and Attendance honour the block: the person cannot be scheduled or assigned to duties needing that credential; existing future assignments are flagged for reallocation.
+The block clears automatically when the credential is renewed and re-verified; a manual override (restricted, reasoned, audited) is possible only where policy allows.
+Blocks and clears emit events and are fully audited.
+Grace periods. Where policy defines a grace period, an item can be expired-in-grace — flagged and alerting but not yet blocking — until the grace window ends, after which the block applies. Grace is configurable per requirement and never applies to items marked strictly blocking.
+#H2 10. Key Scenarios
+Scenario 1 — Onboarding credential pack verified. A newly activated nurse arrives from Recruitment & Onboarding with a credential pack (registration, BLS, ID). The credentialing officer reviews each, primary-source verifies the registration, and marks them verified. The role requirement ICU nurse is now satisfied; the person becomes compliant and schedulable.
+Scenario 2 — Licence nearing expiry, renewed in time. A nurse's registration is 60 days from expiry. The engine moves it to expiring soon and alerts the nurse, their manager and the credentialing officer at 60/30/7 days. The nurse uploads the renewed registration; the officer re-verifies; validity rolls forward and status returns to active — no block ever raised.
+Scenario 3 — Licence lapses and work is blocked. Another clinician ignores the alerts and their licence expires. The engine moves it to expired; because it is a blocking requirement, a fitness-to-work block is raised. Flexible Shift & Roster refuses to assign them to clinical shifts and flags their existing future assignments for reallocation. When they finally renew and the officer verifies it, the block clears automatically and future scheduling resumes.
+Scenario 4 — Policy acknowledgement campaign. HR publishes an updated infection-control policy and issues an acknowledgement campaign to all clinical staff. Staff acknowledge on web or mobile; the register shows completion; reminders chase the outstanding; the compliance officer sees who has and hasn't acknowledged which version.
+Scenario 5 — Auditor pulls an accreditation pack. Ahead of an inspection, the compliance officer compiles an audit pack for a facility as of a date: credential evidence, the compliance register, mandatory-document status and policy acknowledgements. The pack is snapshot-based and reproducible, and its export is audited. An auditor with read-only access reviews registers and the trail directly.
+Scenario 6 — Employee e-signs on mobile. HR issues a contract amendment from a template; it routes to the employee to sign then HR to countersign. The employee reviews and signs in the ESS app; the signed version is sealed with evidence (identity, time, device, document hash); HR countersigns; both receive the completed PDF, and the document is immutable thereafter.
+Scenario 7 — Certification expiry from training. A mandatory BLS certification completed in Performance is tracked here with its expiry. As it nears expiry the person is alerted to re-certify; if it lapses and BLS is required for their role, the fitness-to-work gate applies until they re-certify.
+#H2 11. Data Model
+MongoDB collections owned by this module. Files live in encrypted object storage; the database holds metadata and a storage reference, never the bytes.
+| Collection
+| Purpose
+| Key fields
+| document_types
+| Defines each category's rules
+| _id, name, metadata_schema, access_level, signing (none/ack/sign), retention_policy_id
+| documents
+| A logical document for an owner
+| _id, owner_employee_id, type_id, facility_id, title, current_version_id, status, tags, linked_entity
+| document_versions
+| Immutable revisions
+| _id, document_id, version_no, storage_ref, hash, uploaded_by, uploaded_at, signed (bool), virus_scan
+| issuing_authorities
+| Credential issuers
+| _id, name, type, jurisdiction, verification_method, contact
+| credentials
+| Tracked licences/certs
+| _id, employee_id, cred_type, number, authority_id, issue_date, expiry_date, status (captured/active/expiring/expired/restricted/rejected), evidence_version_id, verified_by?, verified_at?, primary_source (bool)
+| verifications
+| Verification events
+| _id, credential_id, method, result, verifier, at, notes, source_ref
+| compliance_requirements
+| Rules to satisfy
+| _id, name, applies_to (role/dept/facility/type), requirement (credential_type/document_type/training), blocking (bool), grace_days, validity_rule, version, effective_from
+| compliance_status
+| Per-person evaluation
+| _id, employee_id, requirement_id, state (compliant/non_compliant/expiring/in_grace), due_date, evaluated_at
+| fitness_blocks
+| Active work blocks
+| _id, employee_id, requirement_id, reason, raised_at, cleared_at?, override_by?, scope (roles/duties)
+| signature_requests
+| E-sign/ack workflows
+| _id, document_id, version_id, signers[] (order, role, status), state, deadline, created_by
+| signatures
+| Evidence records
+| _id, request_id, signer, method, signed_at, ip_device, doc_hash, event_trail
+| acknowledgements
+| Policy acknowledgements
+| _id, campaign_id, document_version_id, employee_id, acknowledged_at, version_acked
+| ack_campaigns
+| Acknowledgement drives
+| _id, document_id, target (population), status, created_by, due_date
+| retention_policies
+| Retention & hold rules
+| _id, name, retain_years, purge_rule, legal_hold (bool)
+| document_audit
+| Views/downloads/actions
+| _id, actor, action, target_id, at, scope
+Indexes. credentials on (employee_id, cred_type) and expiry_date (expiry scans), plus status; compliance_status on (employee_id, requirement_id) and state; fitness_blocks on employee_id + cleared_at (active blocks); document_versions on document_id; signature_requests on state + deadline; acknowledgements on (campaign_id, employee_id); documents text index on title/tags within scope.
+Integrity. Money is not stored here. Signed document_versions are write-once (hash-bound); credentials keep full status history; audit is append-only via the shared service.
+#H2 12. API Design
+FastAPI endpoints under /api/v1/compliance. File bytes move via pre-signed upload/download URLs (the API never streams large files through itself); every call is scope- and permission-checked and audited.
+Documents
+GET /documents?owner=&type=&facility=&q= — list within scope.
+POST /documents — create a document shell + get a pre-signed upload URL for its first version.
+POST /documents/{id}/versions — add a version (pre-signed upload); server records hash + queues virus scan.
+GET /documents/{id} / GET /documents/{id}/versions — metadata and version history.
+GET /documents/{id}/versions/{vid}/download — pre-signed download URL (access + audit checked).
+Credentials & verification
+GET /credentials?employee=&type=&status=&expiring_before= — query, incl. expiry windows.
+POST /credentials / PUT /credentials/{id} — capture/update (employee or officer).
+POST /credentials/{id}/verify — record verification {method, result, notes} (credentialing role).
+POST /credentials/{id}/renew — submit renewal (new evidence, dates) → re-verification.
+GET /authorities / GET /requirements — issuing authorities and role requirements.
+Compliance & fitness-to-work
+GET /compliance/status?facility=&role=&state= — register data (scoped).
+GET /compliance/requirements / CRUD (compliance role).
+GET /fitness-blocks?employee= — active blocks; POST /fitness-blocks/{id}/override — restricted, reasoned, audited.
+GET /compliance/audit-pack — compile/export a point-in-time pack (async job).
+E-signature & acknowledgement
+POST /signature-requests — issue a document for signing {document, version, signers[], deadline}.
+GET /signature-requests?assignee=me — my pending signatures/acks.
+POST /signature-requests/{id}/sign / .../acknowledge — complete, capturing evidence.
+POST /ack-campaigns / GET /ack-campaigns/{id}/status — run and track acknowledgement drives.
+(If an external e-sign provider is used) POST /signatures/callback — provider webhook to record completion/evidence.
+Conventions
+Pre-signed URLs are short-lived and scoped to one file; downloads re-check entitlement.
+Async jobs for audit packs, bulk imports and heavy scans; clients poll or receive events.
+Errors: 403 scope/sensitive-doc denial, 404 out-of-scope ids, 409 verify/sign on wrong state, 422 invalid metadata, 413 oversize upload (use multipart/pre-signed).
+Audit: every view/download/upload/verify/sign/ack/override writes to document_audit.
+#H2 13. Frontend (React / React Native)
+The web app (React) serves officers and HR with the full management surface; the mobile app (React Native, via ESS) gives employees their own documents, credentials and signing.
+Web — key screens
+Document library — searchable, filterable list by person/type/facility/expiry; detail view with version history, metadata, access and audit trail; upload and template-generate.
+Credential wallet (per employee) — all credentials with clear status colour (valid / expiring / expired / restricted), expiry dates, evidence, and verification state.
+Verification queue — for credentialing officers: pending credentials to review, verify/reject with notes, primary-source actions.
+Compliance dashboard & registers — compliant/non-compliant/expiring by facility, role and requirement; drill to the people and the missing items; fitness-to-work blocks list.
+E-sign & acknowledgement management — issue documents, configure signers/countersigners, track status; run and monitor acknowledgement campaigns.
+Audit pack builder — select scope/date and compile an accreditation pack.
+Mobile (React Native) — employee
+My documents — view and download personal documents.
+My credentials — status and expiry at a glance, with alerts; upload/renew via camera.
+Sign & acknowledge — evidence-grade e-signature and policy acknowledgement in-app; download the completed PDF.
+UX principles
+Status is unmistakable — consistent colour and iconography for valid/expiring/expired/blocked, in light and dark themes, never colour alone (icon + label too, for accessibility).
+Expiry is front-and-centre — soonest-expiring surfaces first; countdowns and clear next actions (renew).
+Sensitive-doc friction — extra-restricted documents show a clear access gate and record the access.
+Honest signing — the signer always sees the exact version and what their signature means; completed documents are clearly sealed/immutable.
+Accessibility — keyboard navigation, screen-reader labels, scalable fonts; status conveyed by text + icon.
+State & performance
+Pre-signed URLs for upload/download keep large files off the app servers; optimistic status with server confirmation; virtualised lists for big libraries; camera capture with client-side compression before upload.
+#H2 14. Backend
+FastAPI services over MongoDB and encrypted object storage, with scheduled engines for expiry and compliance.
+Core services
+Document service — manages document/version metadata; issues pre-signed upload/download URLs; computes and stores a content hash; enforces access level and scope; triggers virus scan and optional OCR on new versions.
+Object storage — encrypted store (e.g. S3-compatible) holding the bytes; the DB keeps only references; lifecycle rules support retention/purge.
+Credential & verification service — credential CRUD, verification events, status transitions, role-requirement mapping; separation-of-duties enforced.
+Expiry / renewal engine — a scheduled Celery job scans credentials, mandatory documents and tracked trainings by expiry_date, transitions statuses, and fires lead-time/escalation alerts; drives renewal re-verification.
+Compliance evaluation engine — evaluates people against compliance_requirements, writes compliance_status, and raises/clears fitness_blocks on blocking failures; re-runs on relevant events.
+E-sign service — orchestrates signing workflows, captures evidence (identity, timestamp, device, document hash, event trail), seals signed versions; integrates an external provider via webhook if configured.
+Retention / purge jobs — enforce retention policies and legal holds; purge only when retention elapsed and no hold.
+Virus-scan / OCR pipeline — async processing of uploads before they become available.
+Events
+Emits credential/compliance/signature/fitness events (see §18); consumes employee-lifecycle events (joiner/leaver/role-change) and training-completion events (Performance) to re-evaluate requirements.
+Security enforcement
+Access checks and sensitive-document grants applied server-side before any URL is issued; pre-signed URLs are short-lived and single-file.
+Signed versions are write-once; hashes detect tampering; all actions audited to the shared append-only log.
+Scale & resilience. Expiry/compliance scans run off the request path and scale horizontally; large files never transit the API; audit-pack compilation is an async job; alerting and block-raising are idempotent so repeated scans don't duplicate; failed scans/alerts retry with backoff.
+#H2 15. Inter-module Integration
+This module sits between the modules that supply credential and document data and those that consume the resulting compliance state — above all the fitness-to-work gate that controls who may work.
+| Module
+| Direction
+| What flows
+| Core HR
+| in / out
+| Employee master and lifecycle events in; employee documents stored and surfaced back
+| Recruitment & Onboarding
+| in
+| The verified onboarding credential pack handed over on activation
+| Performance
+| in
+| Training/certification completions and their expiry, tracked here
+| Company Administration
+| in
+| RBAC, policy, workflow and the shared audit service this module uses
+| Flexible Shift & Roster
+| out
+| The fitness-to-work gate — a lapsed required credential blocks scheduling
+| Attendance
+| out
+| Duty eligibility — blocked staff cannot be assigned to duties needing the credential
+| Reporting
+| out
+| Certified compliance status, credential expiry and acknowledgement data for compliance reports
+| Employee Self-Service / Mobile
+| out
+| View documents, see credential expiry, sign and acknowledge, upload/renew
+Key contract — the gate. When a blocking required credential expires or is missing, this module raises a fitness-to-work block; Shifts and Attendance must honour it and refuse assignment, and it clears automatically on renewal + re-verification. Compliance status computed here is the certified source Reporting formats — the two always reconcile. See [[hospital-hrms-project]] for the modules referenced.
+#H2 16. Business Rules & Validations
+Required credentials gate work. A person is compliant for a role only when every required credential is present, verified and valid; a blocking required credential that lapses raises a fitness-to-work block.
+The gate is honoured downstream. Shifts and Attendance must refuse to assign a blocked person to duties needing that credential; the block clears only on renewal + re-verification (or a restricted, reasoned override).
+Separation of duties. The submitter of a credential cannot verify it; verification is restricted to credentialing roles; a countersignatory must differ from the signer.
+Primary-source where required. Credentials flagged for primary-source verification are not “verified” until confirmed with the issuing authority.
+Signed versions are immutable. Once signed or acknowledged, a document version is sealed and hash-bound; changes require a new version and new signatures.
+Acknowledgements are version-specific. An acknowledgement records the exact document version; a new version re-opens the requirement.
+Evidence is mandatory for signatures. Every signature stores identity, method, timestamp, device and document hash; no evidence, no valid signature.
+Status is derived, continuous and honest. Expiry/compliance states come from the engine on a schedule and on events — never hand-set to mask a lapse; a credential past expiry is never shown as valid.
+Sensitive documents need an explicit grant. Health, disciplinary and identity documents require access beyond the base role; each access is audited.
+Retention and legal hold. Documents are purged only when retention has elapsed and no legal hold applies; a hold always overrides purge.
+Grace is explicit and bounded. A grace period applies only where configured and never to strictly-blocking items; after grace, the block applies.
+Verification authority & override are restricted. Only authorised roles verify credentials or override a block; both are reasoned and audited.
+One certified compliance state. The compliance status computed here is authoritative and must reconcile with the Reporting module's compliance reports.
+Handover integrity. A credential pack received from Recruitment carries its verification provenance; it is not silently re-trusted without record.
+Everything is audited. Views, downloads, uploads, verifications, signatures, acknowledgements, block raise/clear/override and purges are logged immutably.
+#H2 17. Security, Privacy & Retention
+This module holds some of the most sensitive data in the HRMS — identity documents, health-adjacent credentials, disciplinary records — so protection, privacy and defensible retention are central.
+Encryption & storage
+Files are stored in encrypted object storage; data is encrypted in transit (TLS) and at rest.
+The database holds metadata and references only; bytes move via short-lived, single-file pre-signed URLs, re-checking entitlement at download.
+Access control
+Role + scope from Company Admin govern access; sensitive document types require an explicit additional grant, and every access to them is itself audited.
+Separation of duties on verification and countersignature; override of a fitness block is restricted and reasoned.
+Upload safety
+All uploads are virus-scanned and type/size-validated before becoming available; a failed scan quarantines the file and alerts.
+Integrity & evidence
+Each document version carries a content hash; signed versions are write-once, so tampering is detectable.
+Signature evidence (identity, method, time, device, hash, event trail) is retained and tamper-evident.
+All actions append to the shared hash-chained audit log.
+Privacy
+Health-adjacent and identity data is minimised, access-limited and masked where surfaced in registers/reports; it is never exposed to roles not permitted in the source.
+No biometric data is collected (consistent with the HRMS using geo-fenced attendance, not biometrics).
+Retention, hold & erasure
+Each document type follows a retention policy; the engine purges only after retention elapses and no legal hold applies.
+Legal holds suspend purge for litigation/audit and are themselves recorded.
+Data-subject access and erasure requests are handled within legal limits — statutory/clinical records that must be retained are exempt from erasure, and such decisions are documented.
+Compliance. The module is designed to meet applicable data-protection law for health-adjacent HR data and the organisation's records-retention and e-signature standards; logs never contain document contents or signature secrets.
+#H2 18. Notifications & Events
+Events this module emits (rendered and delivered by Company Administration's notification service; shown in-app, on mobile via ESS, and consumed by other modules):
+credential.expiring — lead-time alerts (e.g. 90/60/30/7 days) to the employee, manager and credentialing officer.
+credential.expired — a credential has lapsed.
+verification.required / verification.completed — a credential needs review / has been verified or rejected.
+document.issued — a document has been issued to a person.
+signature.requested / signature.completed / signature.declined — signing workflow progress.
+acknowledgement.due / acknowledgement.completed — policy-acknowledgement tracking.
+compliance.breach — a person/role became non-compliant on a requirement.
+fitness_block.raised / fitness_block.cleared — the key events Shifts and Attendance consume to enforce and release the gate.
+auditpack.ready — a compiled audit pack is available.
+Events this module consumes (to keep compliance current):
+Employee lifecycle (joiner/leaver/role-change, from Core HR) — re-evaluate which requirements apply.
+Training completion (from Performance) — create/renew tracked certifications and their expiry.
+Onboarding activation (from Recruitment) — receive the verified credential pack.
+Policy/requirement changes (from Company Admin) — re-run compliance evaluation.
+Critical routing
+fitness_block.raised/cleared is not optional — it is a system contract to the scheduling modules, delivered reliably and idempotently, independent of user notification preferences.
+Expiry and breach alerts escalate (to manager, then compliance officer) if unactioned as risk grows.
+Rule. This module decides when a compliance/credential/signature event fires; notification text, templates and routing live in Company Administration.
+#H2 19. Compliance Registers & Reports
+This module computes and owns the compliance state; the Reporting module formats and distributes it. The standard registers below are the certified source for the compliance reports in [[hospital-hrms-project]]'s Module 11.
+| Register / output
+| Content
+| Key columns / filters
+| Credential expiry register
+| Credentials by status bucket (valid / expiring / expired / restricted)
+| Facility, department, role, credential type, expiry window
+| Mandatory-document compliance
+| Who holds / is missing each required document
+| Facility, role, document type, state
+| Training & certification compliance
+| Completion and expiry of mandatory trainings/certs
+| Role, training, expiry window
+| Acknowledgement status
+| Policy-acknowledgement completion per campaign
+| Campaign, population, acknowledged/outstanding
+| Fitness-to-work blocks
+| Active and historical blocks, reason, raised/cleared
+| Facility, employee, requirement, state
+| Role-requirement coverage
+| Compliance by role/requirement (who is fully compliant)
+| Facility, role, requirement, % compliant
+| Accreditation / audit pack
+| Point-in-time compiled evidence set for inspection
+| Facility, as-of date, scope
+How the registers behave
+Scoped and live — each register reflects the current computed status within the viewer's scope, with a last-evaluated marker.
+Drill-down — from a count to the people and the specific missing/expiring items, and to the credential/document evidence.
+Snapshot-based packs — audit packs capture a fixed point-in-time and are reproducible and audited.
+Reconciliation — figures always match what the Reporting module shows for the same scope and date.
+Operational views (for compliance/credentialing staff): work queues of items to verify, credentials expiring in the next window, outstanding acknowledgements, and newly raised blocks — the day-to-day action lists that keep the registers green.
+#H2 20. Edge Cases & Error Handling
+Verification & status
+Verification pending but person must work: policy decides — either a provisional window (if allowed and non-blocking) or no assignment until verified; the state is explicit, never a silent pass.
+Retro-dated renewal: a renewal whose new validity covers the gap clears the block and records the retro-dated period; the lapse still remains in history.
+Conflicting authority data: if primary-source data differs from what was submitted, the authority value wins and the discrepancy is flagged for the credentialing officer.
+Duplicate credential: the same licence captured twice is de-duplicated on number + authority; the latest verified record is authoritative.
+Expiry timing
+Timezone on expiry: expiry is evaluated against the facility timezone consistently; a credential valid “through” a date stays valid to end-of-day in that zone.
+Grace vs strict: grace applies only where configured; strictly-blocking items block at the instant of expiry.
+Clock boundaries: the scan is idempotent, so running it twice near midnight never double-raises a block or double-sends an alert.
+Documents & uploads
+Upload failure / interrupted pre-signed upload: the version is not registered until the upload completes and scans clean; partial uploads are discarded.
+Virus hit: the file is quarantined, not stored as available; the uploader and security are alerted.
+Large file: handled via multipart/pre-signed upload; API never streams it.
+Signing a superseded version: refused — the signer is moved to the current version or the request is reissued.
+Gate concurrency
+Block/unblock race: block state is the single source of truth; Shifts/Attendance check it at assignment time, so a just-raised block prevents a new assignment and a just-cleared one allows it, deterministically.
+Future assignments on a new block: existing future shifts needing the credential are flagged for reallocation rather than silently cancelled.
+Mobile & retention
+Offline mobile sign: signing requires connectivity to capture valid evidence; an offline attempt is queued as a draft and completed on reconnect, never signed without evidence.
+Legal hold vs purge: a document due for purge but under legal hold is retained; the purge job skips it and logs why.
+Erasure request on retained record: statutory/clinical records exempt from erasure are retained with a documented reason rather than deleted.
+#H2 21. Acceptance Criteria & Test Scenarios
+Acceptance criteria (representative)
+A document uploads, is virus-scanned, versioned, and access-controlled; a signed version is immutable thereafter.
+A credential can be captured, verified (incl. primary-source), and shows correct status and expiry; the submitter cannot self-verify.
+The expiry engine moves a credential to expiring/expired on schedule and fires configured lead-time alerts with escalation.
+When a blocking required credential expires, a fitness-to-work block is raised, Shifts/Attendance refuse assignment, and the block clears on renewal + re-verification.
+E-signature captures evidence and seals the version; an acknowledgement records the exact version.
+A policy acknowledgement campaign tracks completion and chases the outstanding.
+An audit pack compiles a reproducible, point-in-time, scoped evidence set, and its export is audited.
+Retention purges only when retention elapsed and no legal hold; holds override purge.
+Sensitive documents require an extra grant; every access is audited.
+Compliance status reconciles with the Reporting module for the same scope.
+Test scenarios
+| #
+| Scenario
+| Expected
+| 1
+| Upload + new version
+| Scanned, versioned, history kept
+| 2
+| Virus-infected upload
+| Quarantined, not available, alerted
+| 3
+| Submitter tries to self-verify
+| Blocked (separation of duties)
+| 4
+| Primary-source verify
+| Not “verified” until authority confirms
+| 5
+| Credential nears expiry
+| Alerts at configured lead-times
+| 6
+| Required credential expires
+| Block raised; scheduling refused
+| 7
+| Renew + re-verify
+| Block clears; scheduling resumes
+| 8
+| Grace-period item lapses
+| Alerts, not blocked until grace ends
+| 9
+| Sign a document
+| Evidence captured; version sealed
+| 10
+| Alter a signed version
+| Refused; requires new version
+| 11
+| Acknowledge policy v2
+| Recorded against v2 specifically
+| 12
+| Audit pack as-of date
+| Reproducible, scoped, audited
+| 13
+| Sensitive doc, no grant
+| Access denied + audited attempt
+| 14
+| Retention elapsed, no hold
+| Purged
+| 15
+| Retention elapsed, legal hold
+| Retained; purge skipped + logged
+| 16
+| Block/unblock at assignment
+| Deterministic per current block state
+| 17
+| Future shifts on new block
+| Flagged for reallocation
+| 18
+| Offline mobile sign
+| Queued; completed with evidence on reconnect
+| 19
+| Duplicate credential
+| De-duplicated on number + authority
+| 20
+| Compliance vs Reporting
+| Figures reconcile
+Non-functional. Pre-signed transfers keep large files off app servers; expiry/compliance scans complete within their window and scale; audit and signed versions are tamper-evident; status UI meets accessibility (text + icon, not colour alone).
+#H2 22. Assumptions & Open Questions
+Assumptions
+Encrypted object storage (S3-compatible or equivalent) is available for document bytes, with lifecycle rules for retention.
+RBAC, policy, workflow and the shared audit service come from Company Administration; this module inherits and restricts, never grants.
+The fitness-to-work gate is honoured by Flexible Shift & Roster and Attendance — they refuse assignment when a block is active.
+Training completions and their expiry are supplied by Performance; the verified onboarding credential pack is supplied by Recruitment & Onboarding.
+Compliance status computed here is the certified source the Reporting module formats.
+Notifications/push/email are delivered by the shared service; mobile experience is via the ESS app.
+No biometric data is processed (consistent with the HRMS's geo-fenced, non-biometric attendance).
+Open questions (to confirm)
+Primary-source verification: which credentials require it, and what sources/integrations are available (council/registry APIs, manual attestation)?
+E-signature: built-in capability or an integrated provider, and which legal standard must signatures meet in the operating jurisdiction?
+Blocking set: exactly which credentials/requirements are blocking (stop work) versus advisory, and any grace periods per credential type.
+Retention periods: statutory retention for each document/credential type, and the erasure-exemption list.
+Alert lead-times & escalation paths: the default reminder schedule and who escalation reaches.
+Regulator/accreditation pack formats: the exact layouts required by the relevant bodies.
+Provisional-work policy: is any work permitted while a credential is pending verification, and under what conditions?
+Document types & access tiers: the initial catalog of document types, their sensitivity tiers and extra-grant rules.
+Localisation: languages and locale formatting for documents, templates and notices.
+Prepared by Krishns. Part of the Hospital HRMS documentation set; read alongside the Core HR, Recruitment & Onboarding, Performance, Flexible Shift & Roster, Attendance, Company Administration, Reports/Analytics & Dashboards, and Employee Self-Service & Mobile module specifications it integrates with. This module is the authority for credentials, compliance status and the fitness-to-work gate.
+","complete":true},"frame":{"slug":"df066de4-d1c4-494c-8896-5d6c0700f516","url":"https://claude.ai/artifact/UYKsR8PSLWkexUoULpHnjo","artifactUrl":"https://claude.ai/artifact/UYKsR8PSLWkexUoULpHnjo"}}
+This doc takes suggestions. Rewording what is already here ("tighten", "improve", "review", "clean up", "this is clunky") → lay the changes in the doc as suggestions: guide( items = ["topic.index", "topic.suggestions"] ) first. Small fixes met on the way (a typo) go in as suggestions with them. The same when asked to suggest, propose or mark up, when the person wants to look before it goes in, and for a question that invites changes ("Any suggestions?", "What would you change?"): suggestions in the doc on this reply, not a list in chat and not comments. An ask for only an exact fix (a typo, a stated fact), new content, a delete or a move → save the edit as usual; the same in a doc you made in this chat, for a rewrite of the whole doc, when told to edit directly, and on an unattended run. While the person is in Suggesting mode, lay it as a suggestion. The person tells you in chat to go ahead with suggestions you laid on an earlier reply ("go ahead", "do the second one") → accept the ones they mean (topic.suggestions), rather than write the change again. Any other question about the doc → answer in chat.

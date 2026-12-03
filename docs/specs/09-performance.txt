@@ -1,0 +1,623 @@
+{"verdict":"allow","rev":23,"data":{"rev":23,"xml":"
+#H1 Performance Management — Module Specification (Hospital HRMS)
+As of  · Prepared by
+Module 9 of the Hospital HRMS. Complete developer-grade specification — goals and KPIs, appraisal cycles with 360 feedback, probation confirmation, and training & certification — covering all scenarios, frontend and backend, data model, APIs and inter-module links. Performance ties to the same employee record, feeds confirmations and increments, and tracks the mandatory clinical training a hospital must evidence.
+#H2 1. Module Overview & Purpose
+Performance Management runs goals, appraisals, probation and training so the hospital can evaluate staff fairly, confirm probationers on time, and plan development — all tied to the same employee record. For a hospital it also tracks the mandatory clinical training (BLS, ACLS, infection control) that accreditation and patient safety require.
+What it owns
+Goals & KPIs — objectives and measurable targets per role, cascaded from department to individual.
+Appraisal cycles & 360 feedback — periodic reviews (self → manager → peer/360 → calibration → sign-off) with rating scales.
+Probation & confirmation — tracking probation, triggering confirmation reviews, and confirming/extending.
+Training, certification & development — required/completed training (incl. mandatory clinical), expiry tracking, and development plans.
+Outcomes — ratings feeding increments, promotions and succession.
+Where its inputs come from. Employee, manager, designation and grade from Core HR; KPI inputs such as attendance from Attendance; appraisal/approval workflows from Company Admin. It reads these by employee_id and never re-keys them.
+What it produces. Confirmation and rating outcomes to Core HR (lifecycle, history); the increment/promotion basis to Payroll (which computes the money); and mandatory-training status to Compliance (and rostering gates).
+Why it matters for a hospital. Beyond fair evaluation, this module is where the hospital evidences that clinical staff hold current mandatory training — overdue training flags a risk and can block clinical rostering (via Shifts/Compliance), just as an expired licence does.
+Design rules. Appraisals follow a defined, signed-off workflow; 360 feedback can be anonymous; performance history is immutable once a cycle is locked; ratings feed outcomes, not pay directly (Payroll owns the money); all scales, criteria and cycles are configured, not hard-coded.
+Audience. Backend and frontend developers, QA, HR and department heads.
+#H2 2. Scope & Objectives
+This module owns evaluation, development and the probation decision. It reads the employee and KPI inputs from other modules and hands outcomes (confirmation, ratings, increment basis, training status) to them.
+In scope
+| #
+| Feature area
+| Covers
+| A
+| Goals & KPIs
+| Objectives, measurable KPIs, cascade, weighting, progress
+| B
+| Appraisal cycle & 360 feedback
+| Cycles, self/manager review, peer/360, calibration, sign-off, ratings
+| C
+| Probation & confirmation
+| Track probation, confirmation review, confirm/extend
+| D
+| Training, certification & development
+| Required/completed training, expiry, development plans
+| E
+| Outcomes
+| Ratings → increments/promotions/succession, PIP, history
+Out of scope (owned elsewhere)
+Employee master, lifecycle states → Core HR (Module 1); this module triggers confirmation/promotion but Core HR records the state change.
+Pay/increment calculation → Payroll (Module 2); this module provides the basis, not the money.
+Clinical licence/credential issuance & verification → Recruitment/Compliance; this module tracks mandatory training and surfaces status.
+Appraisal/approval workflow configuration → Company Admin (Module 7); this module runs it.
+Objectives
+Set clear, measurable goals and KPIs aligned from department to individual.
+Run fair, structured appraisal cycles with multi-source (360) feedback and calibration.
+Confirm or extend probationers on time, with a documented review.
+Keep mandatory clinical training current and evidenced — a patient-safety and accreditation need.
+Feed objective outcomes to Core HR and Payroll, and keep an immutable performance history.
+Boundary. Performance evaluates and decides development/confirmation outcomes; Core HR records the resulting lifecycle change; Payroll pays any increment. Keeping them separate means appraisal policy can change without touching pay or lifecycle logic.
+#H2 3. Roles & Permissions
+Appraisal data is sensitive and multi-party, so access is carefully scoped: an employee sees their own goals and final rating but not raw peer feedback; managers review their team; HR administers cycles and calibration. Every action is backend-authorised.
+| Action
+| Super Admin
+| HR Manager
+| Dept Head / Manager
+| Employee
+| Peer / Reviewer
+| Configure cycles, scales, criteria
+| ✓
+| ✓
+| –
+| –
+| –
+| Set / cascade goals
+| ✓
+| ✓
+| ✓ (own team)
+| Propose own
+| –
+| Submit self-assessment
+| –
+| –
+| –
+| ✓ (self)
+| –
+| Manager review & rating
+| ✓
+| ✓
+| ✓ (own team)
+| –
+| –
+| Give 360 / peer feedback
+| –
+| –
+| ✓
+| ✓ (requested)
+| ✓ (requested)
+| Calibrate ratings
+| ✓
+| ✓
+| Participate
+| –
+| –
+| Sign off appraisal
+| ✓
+| ✓
+| ✓ (own team)
+| Acknowledge
+| –
+| Probation confirmation decision
+| ✓
+| ✓
+| Recommend
+| –
+| –
+| Assign / verify training
+| ✓
+| ✓
+| ✓ (own team)
+| Complete own
+| –
+| View own goals & final rating
+| ✓
+| ✓
+| ✓
+| ✓ (self)
+| –
+| View raw peer/360 feedback
+| ✓ (admin)
+| ✓
+| Consolidated only
+| –
+| Own only
+| View performance reports
+| All
+| HR scope
+| Dept scope
+| Self
+| –
+Feedback confidentiality & 360 anonymity. Raw peer/360 feedback can be anonymised so the employee (and often the manager) see only consolidated themes, not who said what — encouraging honest input. Who sees raw feedback is configurable per policy.
+Data scope. Managers see only their team's performance; employees see their own goals, final rating and development plan; HR sees all within assigned facilities.
+Permission model. Fine-grained permissions (cycle.configure, goal.set, appraisal.selfassess, appraisal.review, feedback.give, calibration.run, appraisal.signoff, probation.decide, training.assign). Roles bundle them and are facility/team-scoped; appraisal and probation routes follow the workflows configured in Company Admin.
+#H2 4. Key Concepts & Entities
+Precise meanings used across the API, data model and UI.
+| Term
+| Meaning
+| Goal / objective
+| A target an employee works toward in a period, aligned to department goals.
+| KPI
+| A measurable key performance indicator attached to a goal (e.g. patient-feedback score, mandatory-training completion).
+| Weighting
+| The relative importance of a goal/criterion; weights of a set sum to 100%.
+| Appraisal cycle
+| A configured review period (annual, half-yearly, probation-end) with stages and a rating scale.
+| Rating scale
+| The configured scale ratings are given on (e.g. 1–5, or defined bands).
+| Self-assessment
+| The employee's own rating/commentary at the start of a review.
+| Manager review
+| The manager's evaluation and rating.
+| 360 / peer feedback
+| Multi-source feedback (self, manager, peers, subordinates), optionally anonymised.
+| Calibration
+| A cross-team moderation step to make ratings consistent and fair.
+| Sign-off
+| Final approval of the appraisal; the employee acknowledges.
+| Probation
+| The initial period after joining before confirmation.
+| Confirmation
+| Making a probationer a confirmed employee (a Core HR lifecycle change).
+| Training / certification
+| A required or completed course/certification, with issue/expiry where relevant.
+| Mandatory clinical training
+| Training a clinical role must hold current (BLS, ACLS, infection control).
+| Development plan
+| Actions to grow an employee's competencies.
+| PIP
+| Performance Improvement Plan for underperformance.
+| Competency
+| A skill/behaviour assessed in appraisals.
+Outcome-vs-record principle. This module produces performance outcomes — a confirmed/extended decision, a final rating, an increment recommendation, a training status. It does not change the employee's lifecycle state or pay directly; it hands the outcome to Core HR (state) and Payroll (money), which own those records.
+#H2 5. Feature Area A — Goals & KPIs
+Goals give an appraisal something objective to measure. They cascade from the department's goals to the individual, carry measurable KPIs, and are weighted so the rating reflects what matters.
+Setting goals
+A manager (or the employee, proposed and agreed) sets objectives for the period, each with a description, target, due date and weighting.
+Goals align to the department/organisation goals, so individual effort rolls up (cascade).
+Goals can be qualitative (behaviours/competencies) or quantitative (KPIs).
+KPIs (role-appropriate)
+| KPI example
+| Source
+| Mandatory-training completion
+| this module (training records)
+| Attendance / punctuality
+| Attendance (Module 3)
+| Patient-feedback / satisfaction score
+| external survey / HIS feed (Confirm)
+| Clinical-quality indicators
+| clinical/quality systems (Confirm)
+| Task/competency completion
+| this module
+KPIs with an available data source can be tracked automatically; others are rated by the manager.
+Weighting & alignment
+Each employee's goal set is weighted; the weights sum to 100% so the final rating is a defensible weighted roll-up.
+Alignment to department goals is visible, so leadership sees how individual goals support organisational ones.
+Progress tracking
+Goal progress is visible to the employee and manager through the cycle; KPI values update where a data source exists.
+Rules
+Goal weights within a set sum to 100% (validated).
+A KPI references a valid data source or is manager-rated; automatic KPIs pull from the owning module (e.g. Attendance).
+Goals are set within an open cycle; once the cycle locks, goals for that cycle are fixed.
+Exact KPI definitions (patient-feedback/clinical-quality sources) are confirmed with the client (Section 22).
+#H2 6. Feature Area B — Appraisal Cycle & 360 Feedback
+An appraisal cycle is a configured review that runs the same fair, structured flow for everyone. Multiple feedback sources and a calibration step make the final rating defensible.
+Cycle configuration
+Cycles are configured as annual, half-yearly or probation-end, each with a rating scale and weighted criteria (competencies + goals).
+A cycle has an open window; once closed it locks and history is immutable.
+The flow
+Self-assessment — the employee rates themselves and comments.
+Manager review — the manager evaluates and rates against the criteria and goals.
+360 / peer feedback — peers (and optionally subordinates) give feedback, which can be anonymous.
+Calibration — HR/leadership moderate ratings across teams for consistency and fairness.
+Sign-off — the appraisal is finalised; the employee acknowledges.
+Rating
+The final rating is a weighted roll-up of criteria and goals, reproducible from the inputs; it drives the outcomes in Section 9.
+Rule. Stages run in order (no skipping); self-assessment precedes manager review; no one signs off their own appraisal; anonymous feedback stays anonymous.
+#H2 7. Feature Area C — Probation & Confirmation
+New joiners are on probation; the hospital must decide to confirm or extend before it ends. This area tracks probation and drives a timely, documented confirmation review.
+Tracking probation
+Each new joiner has a probation period (from Core HR / the onboarding record), with an end date.
+The module watches approaching probation ends and triggers a confirmation review ahead of time.
+Confirmation review
+A short appraisal (a probation-type cycle) captures the manager's assessment and recommendation.
+The decision is Confirm, Extend (with a new probation end date), or (rarely) do-not-confirm — each with a reason.
+On confirmation, the module hands the outcome to Core HR, which records the lifecycle change (Probation → Confirmed) and updates the confirmation date.
+Automation & alerts
+Confirmation reviews are auto-created a configurable lead time before the probation end.
+Overdue confirmations (probation ended, no decision) are flagged on the HR/manager dashboard and escalated — a probationer should never silently roll past their end date.
+Extension
+An extension sets a new probation end date and schedules the next review; all extensions are recorded.
+Rules
+A confirmation decision should be made before or at the probation end; overdue cases are flagged and escalated.
+Confirmation changes the lifecycle state in Core HR (this module triggers; Core HR records).
+Probation length and who may confirm are configured (Company Admin / Core HR); the review captures the evidence.
+Every probation decision (confirm/extend) is audited with reason and approver.
+#H2 8. Feature Area D — Training, Certification & Development
+Training is both a development tool and, in a hospital, a compliance requirement. This area records required and completed training, tracks expiry of mandatory certifications, and supports development plans.
+Training records
+Record training/certifications per employee: name, type, provider, completion date, and (for certifications) issue/expiry dates.
+Training can be required (by role) or elective; required-but-incomplete training is visible as a gap.
+Mandatory clinical training (hospital-critical)
+Clinical roles must hold current mandatory training — e.g. BLS, ACLS, infection control, fire safety.
+The module flags overdue and expiring mandatory training with configurable lead times (e.g. 90/60/30 days) to the employee, manager and HR.
+Overdue mandatory training is surfaced to Compliance and can block clinical rostering (via Shifts/Compliance), mirroring an expired licence — training completion can even be a KPI.
+Assignment & scheduling
+HR/managers assign or schedule required training (sessions, deadlines); completion is recorded and verified.
+Reminders chase upcoming and overdue training.
+Development plans
+From appraisal outcomes, a development plan sets actions (training, mentoring, stretch goals) to grow competencies, tracked over time.
+Rules
+Required training for a role is tracked; overdue/expiring mandatory training raises alerts and feeds Compliance.
+Expired mandatory clinical training can gate clinical rostering (enforced via Compliance/Shifts).
+Training completion/expiry are recorded and auditable; certifications carry expiry dates.
+The mandatory-training list and expiry rules are configured (Section 22).
+#H2 9. Feature Area E — Outcomes
+An appraisal is only useful if it leads somewhere. This area turns a signed-off rating into concrete outcomes — increments, promotions, succession and improvement plans — and keeps the performance history.
+Rating to outcomes
+A final, signed-off rating can drive: an increment recommendation, a promotion proposal, succession readiness, or a PIP for underperformance.
+The module produces the recommendation/basis; the actual decision and record live in the owning module.
+Hand-offs
+Increment → Payroll: the increment basis (percentage/amount tied to the rating band) is passed to Payroll, which applies it from the effective date and computes the money.
+Promotion / confirmation → Core HR: a promotion or confirmation outcome triggers a Core HR lifecycle change (new designation/grade or Probation → Confirmed), with the effective date.
+Succession → talent/succession view for leadership.
+Performance Improvement Plan (PIP)
+For underperformance, a PIP sets clear objectives, support and a review timeline; progress is tracked, and the outcome (improved/closed/escalated) is recorded.
+Performance history
+Every cycle's goals, ratings, decisions and outcomes are retained as the employee's performance history — used for calibration, promotion, succession and audit. History is immutable once a cycle is locked.
+Rules
+Ratings feed outcomes, not pay directly — Payroll owns increment calculation; this module provides the basis.
+Promotion/confirmation outcomes are recorded by Core HR; this module triggers them with an effective date.
+PIP outcomes and all rating-driven decisions are audited.
+Locked cycles are immutable; corrections are new, auditable adjustments.
+#H2 10. End-to-End Scenarios & User Stories
+The full set of performance scenarios, each with actor, steps, outcome and edge cases.
+S1 — Set & cascade goals. Actor: Dept head + Employee. The department head sets team goals; individual goals are agreed with each nurse, weighted to 100%. Outcome: aligned goal sets for the cycle. Edge: weights not summing to 100% → blocked.
+S2 — Run the annual appraisal. Actor: Employee → Manager → Peers → HR. Self-assessment → manager review/rating → 360/peer feedback → calibration → sign-off; employee acknowledges. Outcome: a final, calibrated rating with history. Edge: missing self-assessment/feedback blocks progress per policy.
+S3 — Probation confirmation review. Actor: HR/Manager. A review auto-created before a technician's probation end; manager recommends; HR confirms. Outcome: Core HR records Probation → Confirmed. Edge: overdue (end passed, no decision) → flagged and escalated.
+S4 — Mandatory training overdue. Actor: System → Manager/HR. A nurse's infection-control training is expiring. Outcome: alerts at 90/60/30 days; if it lapses, Compliance flags it and clinical rostering can be blocked. Edge: renewal recorded clears the flag.
+S5 — Rating → increment handoff. Actor: HR. A high rating yields an increment recommendation. Outcome: the increment basis is passed to Payroll, applied from the effective date. Edge: this module never computes the money — Payroll does.
+S6 — Promotion outcome. Actor: HR. A strong appraisal leads to a promotion. Outcome: Core HR records the new designation/grade from the effective date; Payroll applies the new band. Edge: retro-effective handled by Payroll arrears.
+S7 — PIP for underperformance. Actor: Manager/HR. A low rating triggers a PIP with objectives and a review date. Outcome: progress tracked; outcome recorded (improved/closed/escalated). Edge: no improvement → escalation per policy.
+S8 — 360 feedback request. Actor: Recruiter/Manager + Peers. Peers are invited to give anonymous feedback. Outcome: consolidated themes shown; raw comments stay anonymous per policy. Edge: a peer doesn't respond → reminder; decision uses available feedback.
+S9 — Mid-cycle transfer / manager change. Actor: System (Core HR event). An employee transfers mid-cycle. Outcome: the appraisal carries over; the new manager continues the review; prior manager's input is retained. Edge: ownership handover is audited.
+S10 — New joiner mid-cycle. Actor: HR. Someone joins part-way through the cycle. Outcome: a pro-rated/short-cycle appraisal or deferral per policy. Edge: probation-cycle applies first.
+S11 — Rating dispute / appeal. Actor: Employee. Disagrees with the rating. Outcome: a configured appeal/review process; the original and outcome are recorded. Edge: appeal window enforced.
+S12 — Cycle close & lock. Actor: HR. Closes the cycle. Outcome: all appraisals finalised; history locked (immutable); outcomes handed off. Edge: post-lock changes are tracked adjustments, not silent edits.
+#H2 11. Data Model (MongoDB)
+This module owns the performance collections. Appraisals reference the cycle's configuration version; a locked cycle's appraisals are immutable.
+| Collection
+| Purpose
+| Key fields
+| appraisal_cycles
+| Review periods
+| name, type (annual/half-yearly/probation), period, rating_scale, criteria[], status
+| goals
+| Employee goals
+| employee_id, cycle_id, title, target, weight, kpi_ref, progress, aligned_to
+| appraisals
+| Per-employee review
+| employee_id, cycle_id, self_assessment, manager_review, final_rating, status, signoff
+| feedback_360
+| Peer/360 feedback
+| appraisal_id, reviewer_id, anonymous, scores, comments
+| probation_reviews
+| Confirmation reviews
+| employee_id, probation_end, recommendation, decision, new_end?, decided_by
+| trainings
+| Training catalogue
+| name, type, mandatory_for_roles[], validity_months
+| training_records
+| Completions
+| employee_id, training_id, completed_at, expiry_date, status, evidence_ref
+| development_plans
+| Growth plans
+| employee_id, actions[], review_date, status
+appraisal document (shape)
+Relationships. employee_id / manager reference Core HR; goals reference KPIs (some sourced from Attendance); appraisals reference the cycle; training_records feed Compliance; outcomes reference the resulting Core HR/Payroll action.
+Indexing
+appraisals: unique (employee_id + cycle_id); index on status for workflow queues.
+goals: (employee_id + cycle_id); feedback_360: (appraisal_id).
+probation_reviews: (probation_end) for the scheduler; training_records: (employee_id + status), expiry_date for the expiry job.
+Integrity. Appraisal stage changes run through the shared workflow; 360 feedback stores an anonymous flag and raw reviewer identity is access-restricted; a locked cycle makes its appraisals/goals immutable (corrections are tracked adjustments); outcome hand-offs to Core HR/Payroll are transactional with the sign-off.
+#H2 12. API Specification
+REST under /api/v1, JWT-authenticated, authorised by role + team scope. Appraisal stages advance through the shared workflow; outcome hand-offs are transactional.
+| Method & path
+| Purpose
+| GET/POST/PATCH /perf/cycles
+| Manage appraisal cycles, scales, criteria
+| GET/POST /perf/goals · PATCH /perf/goals/{id}
+| Set / update goals
+| GET /perf/appraisals/me · GET /perf/appraisals/team
+| My / team appraisals
+| POST /perf/appraisals/{id}/self
+| Submit self-assessment
+| POST /perf/appraisals/{id}/review
+| Manager review & rating
+| POST /perf/appraisals/{id}/feedback
+| Submit 360/peer feedback
+| POST /perf/appraisals/{id}/calibrate · /signoff
+| Calibrate / sign off
+| GET/POST /perf/probation · POST /perf/probation/{id}/decide
+| Probation reviews & decision
+| GET/POST /perf/trainings · POST /perf/training-records
+| Training catalogue & records
+| POST /perf/appraisals/{id}/outcome
+| Produce outcome (increment/promotion/PIP)
+| GET /perf/reports/{key}
+| Completion, rating distribution, training status
+Sample — manager review
+Sample — probation decision
+Conventions. Errors (WEIGHTS_NOT_100, SELF_ASSESSMENT_REQUIRED, NOT_ASSIGNED_REVIEWER, CYCLE_LOCKED, PROBATION_OVERDUE, FORBIDDEN). 360 feedback endpoints respect anonymity; outcomes hand off to Core HR/Payroll; OpenAPI auto-generated by FastAPI.
+#H2 13. Frontend Specification
+The web console (React) is where managers and HR run cycles, calibrate and track; the mobile app (React Native) is where staff do self-assessment, feedback and training.
+Web console (React)
+| Screen
+| Purpose
+| Goal setting
+| Set/cascade goals with weights (sum-to-100 check); alignment view
+| Appraisal form
+| Self/manager sections, criteria scores, comments; stage stepper
+| Calibration
+| Cross-team rating view/distribution; adjust with notes
+| Probation dashboard
+| Upcoming/overdue confirmations; review & decide
+| Training catalogue & assignment
+| Assign required training; track completion/expiry
+| Outcomes
+| Increment/promotion/PIP recommendations and hand-off status
+| Reports
+| Completion, rating distribution, training status, succession
+Mobile app (React Native)
+| Screen
+| Purpose
+| My goals
+| View goals and progress
+| Self-assessment
+| Complete the self-review
+| Give feedback
+| Submit 360/peer feedback (anonymity indicated)
+| My training
+| Required/completed training; complete/renew; expiry alerts
+| My appraisal
+| Final rating, acknowledgement, development plan
+Behaviour
+The goal editor enforces weights summing to 100% before saving.
+The appraisal stepper reflects the workflow stage; actions enable only for the right role at the right stage.
+360 feedback clearly indicates whether it is anonymous; raw comments are hidden from those not permitted.
+The calibration view shows the rating distribution to spot skew; adjustments require a note.
+Training screens surface overdue/expiring mandatory items prominently.
+UI states. Loading skeletons, empty, error (retry); stage chips; locked-cycle badge; anonymity indicators; expiry warnings.
+Role-based rendering. Employees see self (goals, self-assessment, final rating, own training); managers their team; HR all + calibration/config. The API enforces all of it.
+Accessibility & performance. Forms are keyboard-navigable; calibration grids virtualised for large teams; feedback anonymity is visually clear; WCAG 2.1 AA; org timezone and locale.
+#H2 14. Backend Specification (FastAPI)
+FastAPI + Pydantic over MongoDB (Motor). The core is the appraisal workflow, a feedback aggregator that protects anonymity, a probation scheduler, a training-expiry engine, and outcome hand-offs.
+Layers
+Routers — /perf/*; thin, delegate.
+Services — CycleService, GoalService, AppraisalWorkflow, FeedbackService, CalibrationService, ProbationService, TrainingService, OutcomeService.
+Repositories — per-collection access.
+Schemas — Pydantic models; feedback read models strip reviewer identity when anonymous.
+Auth/RBAC — permission + team scope on every call.
+Events / outbox — reliable publication of performance events.
+Appraisal workflow
+AppraisalWorkflow runs the configured stages (self → manager → 360 → calibration → sign-off) via the shared approval engine (Company Admin); it validates stage transitions, who may act, and completeness (e.g. self-assessment before manager review).
+The final rating is a weighted roll-up of criteria/goals, recorded with sign-off.
+Feedback aggregation & anonymity
+FeedbackService collects 360/peer feedback; when anonymous, it aggregates scores and themes and never exposes reviewer identity to unauthorised roles (identity is stored but access-gated and audited).
+Probation scheduler
+ProbationService runs a scheduled job that creates confirmation reviews a lead time before probation end and flags/escalates overdue ones; on decision it hands the confirmation to Core HR.
+Training & expiry engine
+TrainingService tracks required/completed training and runs an expiry job that raises 90/60/30-day alerts and surfaces overdue mandatory training to Compliance (which can gate rostering).
+Outcome hand-offs
+OutcomeService turns a signed-off rating into an increment basis (→ Payroll), a promotion/confirmation (→ Core HR), succession readiness, or a PIP — transactional with sign-off and audited; it never computes pay or writes the lifecycle state itself.
+Integrity. Locked cycles are immutable; weights validated to 100%; anonymity enforced server-side; outcome hand-offs are transactional and idempotent.
+Events emitted. cycle.started, appraisal.submitted, appraisal.signed, rating.finalized, probation.due, probation.confirmed, training.assigned, training.overdue, training.completed, outcome.increment, outcome.promotion (consumers in Section 15).
+#H2 15. Inter-Module Integration
+Performance evaluates the employee using data from Core HR and Attendance, and returns confirmation, rating, increment and training-status outcomes to the modules that own those records.
+Data & events exchanged
+| Direction
+| Module
+| Exchanged
+| Input
+| Core HR
+| employee, manager, designation, grade, probation dates
+| Input
+| Attendance
+| attendance/punctuality KPI inputs
+| Output
+| Core HR
+| confirmation (probation → confirmed), promotion (designation/grade), rating history
+| Output
+| Payroll
+| increment basis tied to the rating band
+| Output
+| Compliance (and Shifts)
+| mandatory-training status; overdue can gate clinical rostering
+Contract. Performance produces outcomes, not records: it hands confirmation/promotion to Core HR (which changes the lifecycle), the increment basis to Payroll (which computes pay), and mandatory-training status to Compliance (which, with Shifts, can gate rostering). It reads Core HR and Attendance as authoritative and never changes lifecycle or pay itself.
+#H2 16. Business Rules & Validations
+Authoritative rules the backend enforces, numbered for reference from tests (Section 21).
+Goal weights sum to 100%. A goal set cannot be saved unless its weights total 100% (WEIGHTS_NOT_100).
+Appraisal stage order. Stages follow the configured order (self → manager → 360 → calibration → sign-off); a stage cannot be skipped or acted on out of turn.
+Self before manager. Manager review requires the self-assessment to be submitted (per policy).
+No self-approval. An employee cannot sign off their own appraisal; sign-off is by manager/HR.
+360 anonymity. When feedback is anonymous, reviewer identity is never exposed to unauthorised roles; it is stored access-gated and audited.
+Reviewer scope. Only requested/assigned reviewers can submit feedback; managers review only their team.
+Probation timeliness. A confirmation decision is due before/at probation end; overdue cases are flagged and escalated (PROBATION_OVERDUE).
+Confirmation via Core HR. Confirmation/promotion outcomes trigger a Core HR lifecycle change; this module does not set the state itself.
+Rating feeds outcomes, not pay. Ratings produce an increment basis; Payroll computes the money.
+Mandatory-training gating. Overdue mandatory clinical training is surfaced to Compliance and can block clinical rostering (via Compliance/Shifts).
+Calibration recorded. Calibration adjustments require a note and are recorded.
+Locked cycle immutable. Once a cycle is locked, its goals/appraisals are immutable; corrections are tracked adjustments.
+Final rating is a defensible roll-up. The final rating is a weighted roll-up of criteria/goals, reproducible from the inputs.
+Configuration from Company Admin. Cycles, scales, criteria and the appraisal/probation routes are configured centrally; this module runs them.
+Audit. Goal changes, each appraisal stage, calibration, probation decisions, training verification and outcome hand-offs are audited with actor and before/after.
+#H2 17. Security, Privacy & Audit
+Appraisal data is sensitive — ratings, peer feedback, probation decisions — so confidentiality, anonymity and access scope are central.
+Confidentiality & access scope
+Backend-enforced RBAC + team scope: an employee sees their own goals, final rating and development plan but not raw peer feedback; managers see only their team; HR sees all within assigned facilities.
+Sensitive outcomes (low ratings, PIPs) are restricted to the manager/HR chain.
+360 / peer anonymity
+When feedback is anonymous, the UI and APIs present only consolidated themes/scores; reviewer identity is stored but access-gated to admin/HR where policy allows, and every access is audited.
+The anonymity setting is explicit and cannot be bypassed by a normal user.
+Integrity
+Locked cycles are immutable; the final rating is reproducible from its inputs; calibration adjustments carry notes.
+Outcome hand-offs to Core HR/Payroll are transactional and attributable.
+Audit trail
+Goal changes, each appraisal stage/decision, calibration, probation confirm/extend, training verification and outcome hand-offs are audited (via the shared audit service) with actor, timestamp and before/after — important for fairness, disputes and accreditation evidence.
+Privacy & retention
+Performance records are personal data; access is least-privilege and retention follows policy. Mandatory-training evidence supports clinical-governance and accreditation audits.
+Compliance. Rating distributions, appraisal completion, probation and mandatory-training status form evidence for fair-employment and accreditation (NABH/JCI) reviews. Logging: no rating details, feedback content or reviewer identities in application logs.
+#H2 18. Notifications & Events
+This module raises performance events for other modules and notifications to employees, managers and HR via the shared notification service.
+Events (for other modules)
+| Event
+| Raised when
+| Main consumers
+| probation.confirmed
+| A probationer is confirmed
+| Core HR (lifecycle), Payroll
+| outcome.promotion
+| A promotion outcome is produced
+| Core HR (designation/grade), Payroll (band)
+| outcome.increment
+| An increment is recommended
+| Payroll (applies from effective date)
+| rating.finalized
+| An appraisal is signed off
+| Core HR (history), Reports
+| training.overdue
+| Mandatory training lapses
+| Compliance, Shifts (rostering gate)
+| training.completed
+| Training completed
+| Compliance, Employee
+User notifications
+| Notification
+| Recipients
+| Channels
+| Cycle started / self-assessment due
+| Employee
+| In-app, email
+| Manager review pending
+| Manager
+| In-app, email
+| 360 feedback requested
+| Peers / reviewers
+| In-app, email
+| Calibration / sign-off pending
+| HR / manager
+| In-app
+| Appraisal signed / rating available
+| Employee
+| In-app, email
+| Probation confirmation due / overdue
+| Manager, HR
+| In-app, email
+| Mandatory training expiring / overdue
+| Employee, manager, HR
+| Push, in-app, email
+| PIP review due
+| Manager, employee
+| In-app
+Delivery. Notifications dispatch asynchronously through the shared service (template + channel + locale, dedupe, retry). Probation-due and mandatory-training alerts are time-sensitive. probation.confirmed and the outcome.* events drive the hand-offs to Core HR and Payroll. Templates are configured in Company Administration.
+#H2 19. Reports & Exports
+Performance reports help HR run fair cycles and evidence clinical-governance (mandatory training). All respect role scope; exports are audited; sensitive ratings/feedback are masked where not permitted.
+| Report
+| Content
+| Key filters
+| Appraisal completion
+| Progress of the cycle by stage/team
+| cycle, department
+| Rating distribution
+| Ratings by team/grade (for calibration)
+| cycle, department, grade
+| Probation due / overdue
+| Confirmations pending or past end
+| facility, status
+| Training & certification status
+| Mandatory clinical training: valid / expiring / overdue
+| facility, training type
+| Goal achievement
+| Goal progress and KPI attainment
+| cycle, department
+| PIP tracking
+| Active PIPs and their outcomes
+| department, status
+| Succession readiness
+| Talent/succession view
+| department, role
+| Development plans
+| Plans and progress
+| department, status
+| Appraisal history
+| An employee's rating/goal history
+| employee
+Behaviour. Interactive filters and drill-down to an appraisal/record; the rating distribution supports calibration; exports to Excel/PDF/CSV with ratings/feedback masked unless permitted. Appraisal completion, rating distribution and training status feed the HR/leadership dashboards (owned by the Reports module, sourced here). The mandatory-training report is clinical-governance evidence (ties into Compliance).
+#H2 20. Edge Cases & Error Handling
+Expected behaviour for the tricky performance cases.
+| Case
+| Expected handling
+| Mid-cycle transfer / manager change
+| Appraisal carries over; new manager continues; prior input retained; ownership audited
+| Probation overdue
+| Flagged and escalated (PROBATION_OVERDUE); no silent roll-past
+| 360 feedback not submitted
+| Reminder; decision proceeds on available feedback per policy
+| Rating dispute / appeal
+| Configured appeal/review; original + outcome recorded; appeal window enforced
+| Mandatory training expired (active clinician)
+| Compliance flagged; clinical rostering can be blocked; renewal clears it
+| Incomplete self-assessment
+| Manager review blocked until submitted (per policy)
+| Goal weights ≠ 100%
+| Save blocked (WEIGHTS_NOT_100)
+| Locked cycle edit
+| Rejected (CYCLE_LOCKED); use a tracked adjustment
+| New joiner mid-cycle
+| Pro-rated/short cycle or deferral per policy; probation cycle first
+| Self-sign-off attempt
+| Rejected; sign-off is manager/HR
+| Anonymity breach attempt
+| Reviewer identity stays hidden from unauthorised roles; access is audited
+| Outcome hand-off fails (Core HR/Payroll)
+| Transaction rolls back or retries via outbox; consumers idempotent; no partial outcome
+| Concurrent appraisal edits
+| Optimistic concurrency; one consistent state
+| KPI data source unavailable
+| Fall back to manager rating; flag the missing automatic KPI
+Principle. Keep appraisals fair, timely and reproducible, protect anonymity, and never let a probationer or a lapsed mandatory certification slip through silently. When something can't proceed cleanly, block or flag with a clear reason — and hand outcomes to Core HR/Payroll rather than acting on their behalf.
+#H2 21. Acceptance Criteria & Test Scenarios
+Given/When/Then checks per feature area, mapped to the business rules (Section 16). Workflow integrity, 360 anonymity and timely probation decisions are the highest-priority tests.
+Goals & cycle
+Given a goal set whose weights total 90%, when saving, then WEIGHTS_NOT_100 (Rule 1).
+Given a locked cycle, when editing a goal, then CYCLE_LOCKED (Rule 12).
+Appraisal workflow
+Given no self-assessment, when the manager tries to review, then it is blocked per policy (Rule 3).
+Given stages out of order, when an action is attempted, then it is rejected (Rule 2).
+Given an employee, when they try to sign off their own appraisal, then it is denied (Rule 4).
+360 anonymity & scope
+Given anonymous feedback, when the employee/manager views it, then only consolidated themes show — no reviewer identity (Rule 5).
+Given an unassigned reviewer, when they submit feedback, then it is denied (Rule 6).
+Probation & outcomes
+Given a probation nearing end, when the scheduler runs, then a confirmation review is created ahead of time; overdue ones are flagged (Rule 7).
+Given a confirm decision, when recorded, then Core HR performs the lifecycle change (Rule 8).
+Given a high rating, when an increment outcome is produced, then the basis goes to Payroll; this module does not compute pay (Rule 9).
+Training
+Given a clinician's mandatory training expiring, when the job runs, then alerts fire and Compliance is updated; on lapse, clinical rostering can be blocked (Rule 10).
+QA coverage. Goal weighting, workflow stage integrity, self-before-manager, no self-sign-off, 360 anonymity and reviewer scope, calibration notes, probation timing + Core HR hand-off, rating→outcome (not pay), mandatory-training gating, locked-cycle immutability, and permission/negative tests. No critical/high defects open at sign-off.
+#H2 22. Assumptions & Open Questions (Confirm)
+Items HR must confirm before policy-dependent logic is implemented. The cycle engine, workflow, training/expiry engine, APIs and UI can be built in parallel against configurable rules.
+Rating scale & criteria — the scale (e.g. 1–5 or bands) and the appraisal criteria/competencies per role.
+Cycle frequency — annual, half-yearly, quarterly; and probation-cycle timing.
+360 participants & anonymity — who gives feedback (peers, subordinates, self, manager) and whether it is anonymous and to whom.
+Probation length & authority — default probation period per grade/type and who confirms/extends.
+KPI definitions & sources — how clinical-quality and patient-feedback KPIs are measured and from which system (HIS/survey), plus which KPIs are automatic.
+Mandatory training list & expiry — the required clinical training per role (BLS/ACLS/infection control…) and validity periods.
+Increment linkage — whether/how rating bands map to increment percentages (and that Payroll owns the calculation).
+Calibration process — whether calibration is used and how.
+PIP policy — triggers, duration and outcomes for underperformance.
+Appeal process — whether ratings can be appealed and the window.
+Succession — whether succession/talent mapping is in scope.
+This is Module 9 of the series. Same 22-section structure as Modules 1–8. It evaluates performance, confirms probationers, tracks mandatory training, and hands outcomes to Core HR and Payroll. Send the next module to continue.
+","complete":true},"frame":{"slug":"b00c8173-d042-4c89-aae9-0a35090b723d","url":"https://claude.ai/artifact/Njsszv7njhLqVdSkxT3YUt","artifactUrl":"https://claude.ai/artifact/Njsszv7njhLqVdSkxT3YUt"}}
+This doc takes suggestions. Rewording what is already here ("tighten", "improve", "review", "clean up", "this is clunky") → lay the changes in the doc as suggestions: guide( items = ["topic.index", "topic.suggestions"] ) first. Small fixes met on the way (a typo) go in as suggestions with them. The same when asked to suggest, propose or mark up, when the person wants to look before it goes in, and for a question that invites changes ("Any suggestions?", "What would you change?"): suggestions in the doc on this reply, not a list in chat and not comments. An ask for only an exact fix (a typo, a stated fact), new content, a delete or a move → save the edit as usual; the same in a doc you made in this chat, for a rewrite of the whole doc, when told to edit directly, and on an unattended run. While the person is in Suggesting mode, lay it as a suggestion. The person tells you in chat to go ahead with suggestions you laid on an earlier reply ("go ahead", "do the second one") → accept the ones they mean (topic.suggestions), rather than write the change again. Any other question about the doc → answer in chat.

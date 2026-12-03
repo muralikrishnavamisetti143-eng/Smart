@@ -1,0 +1,39 @@
+# Local / CI lint gate mapped to the SonarQube "Sonar way" Python profile.
+# Run:  .venv\Scripts\ruff.exe check app
+# Cognitive complexity (Sonar S3776) is not a ruff rule: see scripts/sonar_check.py.
+target-version = "py312"
+line-length = 160
+extend-exclude = ["storage", ".venv"]
+
+[lint]
+select = [
+    "F",        # unused imports / variables / undefined names       (S1128, S1481, S1854)
+    "E7", "E9", # syntax errors, bare except, lambda assignment       (S5754)
+    "B",        # likely bugs: loop closures, mutable defaults, raise-from (S1515, S5644, S5712)
+    "S",        # security hotspots: hard-coded secrets, eval, SQL, tmp (S2068, S1523, S5443)
+    "BLE",      # blind except                                       (S5754)
+    "SIM",      # collapsible if / with, needless conditions          (S1066, S1940, S5799)
+    "RET",      # inconsistent returns, useless assignment           (S1488, S3801)
+    "ARG",      # unused parameters                                  (S1172)
+    "PIE",      # unnecessary pass / duplicate class fields           (S2772)
+    "ERA",      # commented-out code                                  (S125)
+    "C4",       # needless comprehensions / collection calls          (S7494, S7500)
+    "ASYNC",    # blocking calls in async code                        (S7483, S7487)
+    "N802", "N806", # function / local variable naming               (S1542, S117)
+    "E741",     # ambiguous variable names
+    "PLR0913",  # too many parameters                                 (S107, max 13)
+    "PLR1714",  # repeated equality comparisons                       (S1764 family)
+    "TD", "FIX",# TODO / FIXME tags                                    (S1135, S1134)
+]
+ignore = [
+    "B008",     # FastAPI's documented `Depends(...)` default-argument idiom
+    "S101",     # assert (tests)
+    "BLE001",   # `except Exception` with logging is allowed by Sonar (S5754 targets bare except / BaseException)
+    "TD002", "TD003", # TODO author / issue-link formatting
+]
+
+[lint.pylint]
+max-args = 13   # Sonar S107 default
+
+[lint.per-file-ignores]
+"tests/**" = ["ARG001", "S105", "S106", "N806", "ASYNC109", "F841", "SIM401", "C420"]  # pytest fixtures used for side effects
