@@ -1,3 +1,4 @@
+import type { OneTimeLogin } from '@/components/OneTimeLoginModal';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { http, idempotencyKey } from '@/lib/http';
 import { mapPage, viaBackend, type BePage } from '@/lib/backend';
@@ -270,11 +271,11 @@ export const coreApi = {
       },
     ),
   activate: (id: string) =>
-    viaBackend(
+    viaBackend<EmployeeDetail & { one_time_login?: OneTimeLogin }>(
       async () => (await http.post<EmployeeDetail>(`/employees/${id}/activate`)).data,
       async () => {
-        await http.post(`/employees/${id}/activate`);
-        return fetchDetail(`/employees/${id}`);
+        const { data } = await http.post<{ one_time_login?: OneTimeLogin }>(`/employees/${id}/activate`);
+        return { ...(await fetchDetail(`/employees/${id}`)), one_time_login: data.one_time_login };
       },
     ),
   /** Demo-only shortcut (mock). The backend verifies documents/credentials through Compliance — the UI hides these buttons there. */

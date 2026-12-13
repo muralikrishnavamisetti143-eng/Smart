@@ -36,7 +36,7 @@ export default function TeamAttendancePage() {
   const [facility, setFacility] = useState('');
   const [department, setDepartment] = useState('');
   const [status, setStatus] = useState<DailyStatus | ''>('');
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(() => new URLSearchParams(window.location.search).get('q') ?? '');
   const [page, setPage] = useState(1);
   const [cell, setCell] = useState<{ emp: string; date: string } | null>(null);
   const facilities = useFacilities();

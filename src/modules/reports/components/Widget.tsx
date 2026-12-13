@@ -74,16 +74,15 @@ export function KpiTile({ title, q, icon: Icon, tone = 'blue', to }: { title: st
   const deltaTone = delta === null || delta === undefined || delta === 0 ? 'text-ink-muted' : (delta > 0) === (good === 'up') ? 'text-emerald-700' : 'text-red-700';
   const DeltaIcon = !delta ? Minus : delta > 0 ? ArrowUpRight : ArrowDownRight;
   const body = (
-    <div className="flex w-full items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 text-left shadow-card transition hover:border-brand-300">
+    <div title={q.data && `Data as of ${formatDateTime(q.data.as_of)}`} className="flex h-full w-full items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 text-left shadow-card transition hover:border-brand-300">
       {Icon && (
         <span className={cn('rounded-lg p-2.5', TONES[tone])}>
           <Icon className="h-5 w-5" aria-hidden />
         </span>
       )}
       <div className="min-w-0 flex-1">
-        <div className="flex items-center justify-between gap-2">
-          <p className="truncate text-xs font-medium text-ink-muted">{title}</p>
-          {q.data && <span className="text-[10px] text-ink-muted" title={`Data as of ${formatDateTime(q.data.as_of)}`}>{fromNow(q.data.as_of)}</span>}
+        <div>
+          <p className="min-w-0 text-xs font-medium text-ink-muted">{title}</p>
         </div>
         {q.isLoading ? (
           <Skeleton className="mt-2 h-7 w-24" />
@@ -112,14 +111,14 @@ export function KpiTile({ title, q, icon: Icon, tone = 'blue', to }: { title: st
                 {delta === null ? '—' : `${delta > 0 ? '+' : ''}${fmtValue(delta, 'number')}`} {d.delta_label}
               </p>
             )}
-            {d.hint && <p className="mt-0.5 truncate text-xs text-ink-muted" title={d.hint}>{d.hint}</p>}
+            {d.hint && <p className="mt-0.5 text-xs text-ink-muted">{d.hint}</p>}
           </>
         ) : null}
       </div>
     </div>
   );
   return to ? (
-    <Link to={to} className="block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500" aria-label={`${title} — open details`}>
+    <Link to={to} className="block h-full rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500" aria-label={`${title} — open details`}>
       {body}
     </Link>
   ) : (

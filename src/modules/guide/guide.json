@@ -1,0 +1,1009 @@
+{
+ "overview": {
+  "title": "What this application does",
+  "file": "overview.webm",
+  "seconds": 68,
+  "chapters": [
+   {
+    "title": "Hospital HRMS",
+    "t": 0,
+    "steps": [
+     "Welcome. This video guide shows you how to use the hospital HRMS, from the first login to the monthly salary."
+    ]
+   },
+   {
+    "title": "Who uses it",
+    "t": 9.2,
+    "steps": [
+     "There are four kinds of people. The Super Admin owns the platform and creates hospitals. The Company Admin sets up one hospital. HR, payroll, finance and department heads do the daily work. And every employee uses self service."
+    ]
+   },
+   {
+    "title": "The order of work",
+    "t": 27.4,
+    "steps": [
+     "Work in this order. First the Super Admin creates the hospital. Then the Company Admin signs in and sets the rules. Then employees are added and given a login. After that, everyone works every day. At the end of the month, payroll is prepared, approved and paid."
+    ]
+   },
+   {
+    "title": "The sign-in page",
+    "t": 47.6,
+    "steps": [
+     "Everybody starts on this same page. Type your username or your e-mail, then your password, and press Sign in. The application opens the right menu for your role.",
+     "If you forget the password, use this link. The new user video shows every step."
+    ]
+   }
+  ]
+ },
+ "superadmin": {
+  "title": "Super Admin: create and manage hospitals",
+  "file": "superadmin.webm",
+  "seconds": 220,
+  "chapters": [
+   {
+    "title": "Super Admin",
+    "t": 0,
+    "steps": [
+     "This part is for the Super Admin. You create hospitals, choose their plan, record their payments, and watch over the platform."
+    ]
+   },
+   {
+    "title": "Sign in",
+    "t": 10.2,
+    "steps": [
+     "Sign in with the Super Admin login.",
+     "This is your dashboard. It shows how many companies you have, the open requests, the money collected, and the subscriptions that end soon."
+    ]
+   },
+   {
+    "title": "Plans",
+    "t": 27.3,
+    "steps": [
+     "Start with plans. A plan is what a hospital can buy. It sets the price for each employee, the number of employees, and which modules are included.",
+     "To add a plan, press New plan. Type the name, the monthly price for each employee, and the employee limit. Then choose the modules this plan includes, and save."
+    ]
+   },
+   {
+    "title": "Create a hospital",
+    "t": 52.8,
+    "steps": [
+     "Now create a hospital. Open Company Management. Every hospital in this list has its own separate data.",
+     "Press New company. Type the hospital name. The company code is filled in for you. It is used in the job page link and cannot be changed later. Then type the address.",
+     "Next, the company administrator. This is the person who will run this hospital in the application. Their e-mail is their login.",
+     "Choose the plan, and the number of employees if it is different from the plan. Leave the free trial ticked if they are trying it first. Then press Create company.",
+     "The hospital is ready. It already has standard roles, departments, leave types and shifts. This box shows the login and a one time password. It is shown only once. We have hidden it in this video. Press Copy login details and send it to the Company Admin."
+    ]
+   },
+   {
+    "title": "Manage a hospital",
+    "t": 117,
+    "steps": [
+     "Click a hospital to open it. The overview shows the subscription, the employee count and the administrator.",
+     "On the Modules tab you choose what this hospital can open. The Payments tab shows its invoices, and Activity shows what was changed.",
+     "At the top there are two important buttons. Reset admin password gives the administrator a new one time password. Suspend stops all sign in for this hospital, for example when a payment is missing. You can activate it again later."
+    ]
+   },
+   {
+    "title": "Company requests",
+    "t": 151.8,
+    "steps": [
+     "When a hospital needs more employees, its admin sends a request, and it comes here. Read the reason, then approve or decline."
+    ]
+   },
+   {
+    "title": "Payments",
+    "t": 162.2,
+    "steps": [
+     "Transactions is the list of money received from hospitals.",
+     "When a payment arrives in your bank, press Record payment. Choose the company and the method, and type the bank reference. Keep the last box ticked if the payment should extend the subscription by one month. The application does not take money itself. It only records it."
+    ]
+   },
+   {
+    "title": "Settings",
+    "t": 186.4,
+    "steps": [
+     "In Tax and Billing, set the GST percentage, the number of free trial days, and the support e-mail and phone that hospitals see."
+    ]
+   },
+   {
+    "title": "Super Admins",
+    "t": 196.3,
+    "steps": [
+     "In Super Admins you can add another person to help you. They also get a one time password."
+    ]
+   },
+   {
+    "title": "Activity log",
+    "t": 203.5,
+    "steps": [
+     "The Activity Log keeps a record of important actions: who did it, and when."
+    ]
+   },
+   {
+    "title": "Sign out",
+    "t": 209.8,
+    "steps": [
+     "When you finish, open the menu with your name and sign out. The hospital is created. Now the Company Admin can start."
+    ]
+   }
+  ]
+ },
+ "companyadmin": {
+  "title": "Company Admin: set up your hospital",
+  "file": "companyadmin.webm",
+  "seconds": 395,
+  "chapters": [
+   {
+    "title": "Company Admin",
+    "t": 0,
+    "steps": [
+     "This part is for the Company Admin. You received a login and a one time password from the Super Admin. Now we set up the hospital, step by step."
+    ]
+   },
+   {
+    "title": "First sign-in",
+    "t": 11.5,
+    "steps": [
+     "Type your e-mail and the one time password.",
+     "You must now choose your own password. Type the one time password again, then your new password twice. Use capital letters, numbers and a symbol. Then you can work.",
+     "This is your dashboard. The numbers are small because the hospital is new. They fill up as you add people."
+    ]
+   },
+   {
+    "title": "Account",
+    "t": 40.1,
+    "steps": [
+     "Account Info shows your plan, the end date, the payments, and how many employees you can still add. If you need more, press Add Employees and send a request to the Super Admin."
+    ]
+   },
+   {
+    "title": "Company settings",
+    "t": 52.8,
+    "steps": [
+     "Now open Company Settings. Check the company name, choose your colour, and upload your logo. Everyone in your hospital will see them.",
+     "The other tabs are for leave and holidays, employee numbers, shifts, attendance, letters, and payroll. Open each tab once and check that the rules match your hospital. In the payroll tab, add your salary components before the first payroll."
+    ]
+   },
+   {
+    "title": "Facilities and departments",
+    "t": 80.5,
+    "steps": [
+     "A facility is one building or branch. Your first one is already here. The Setup column shows what is still missing, for example the holiday calendar. Press Add facility for another branch.",
+     "Org structure has departments, designations, which means job titles, and grades. To add a department, type the name and a short code, choose the facility and the type, and save.",
+     "Look at the standard designations and grades, and add your own when you need them."
+    ]
+   },
+   {
+    "title": "Shifts",
+    "t": 115.2,
+    "steps": [
+     "These are the shift templates, such as morning, evening and night. Press Edit to change the time, or New shift to add one. The other tabs set the minimum staff for each shift, the rest rules, and the rotation."
+    ]
+   },
+   {
+    "title": "Holidays and leave",
+    "t": 130.9,
+    "steps": [
+     "Add your public holidays for the year, with the date and the name. Attendance, leave and payroll all use this list."
+    ]
+   },
+   {
+    "title": "Access rules",
+    "t": 140.4,
+    "steps": [
+     "Access Rules is the most important page for a Company Admin. On the first tab, switch off any module that your hospital does not use.",
+     "Access by role shows which role can open which module. Remove a tick to close a module for that role.",
+     "Employee actions controls what employees can do themselves. Sign-in rules control who cannot sign in, the allowed hours, and the allowed networks. Company Admins are never restricted. Press Save rules after a change."
+    ]
+   },
+   {
+    "title": "Roles",
+    "t": 175.5,
+    "steps": [
+     "Here are all roles and their permissions. The standard roles are ready to use. Press New role, or Clone, to make your own."
+    ]
+   },
+   {
+    "title": "Add an employee",
+    "t": 185.7,
+    "steps": [
+     "Now add your first employee. Type the name, date of birth and gender.",
+     "Then the phone number and the official e-mail. This e-mail becomes the login.",
+     "Choose the work location, department, designation, grade, employment type and joining date.",
+     "Add an emergency contact and press Save employee.",
+     "The employee is saved, but cannot sign in yet. Press Activate employee. The application creates the login and shows a one time password once. Copy it and give it to the employee."
+    ]
+   },
+   {
+    "title": "Add many employees",
+    "t": 229.8,
+    "steps": [
+     "If you have many employees, use Bulk import. Download the template, fill it in Excel, upload it, check the result, and confirm. Mistakes are shown before anything is saved."
+    ]
+   },
+   {
+    "title": "Users",
+    "t": 244.3,
+    "steps": [
+     "Users shows every login. Here you change roles, reset a password, or stop a login. Give the HR, payroll and finance roles to the right people."
+    ]
+   },
+   {
+    "title": "More setup",
+    "t": 256.7,
+    "steps": [
+     "Master data holds the lists that are used in the forms.",
+     "With custom fields you can add your own question to a form, for example the uniform size on the employee profile.",
+     "The directors contact book keeps the contact details of management. You decide who can see each number.",
+     "The policy engine keeps the rules for attendance, overtime, leave, notice period and payroll dates. A change is kept as a new version."
+    ]
+   },
+   {
+    "title": "Approval workflows",
+    "t": 288.5,
+    "steps": [
+     "A workflow decides who approves what. For example, leave can go to the department head first, and then to HR. Press New workflow to make your own steps."
+    ]
+   },
+   {
+    "title": "More setup",
+    "t": 300.1,
+    "steps": [
+     "Templates are the messages and letters that the application sends. Change the words here.",
+     "Settings and integrations has the security rules, single sign on, the outside connections, and how long data is kept."
+    ]
+   },
+   {
+    "title": "Attendance devices",
+    "t": 316.6,
+    "steps": [
+     "If you use a tablet or card reader at the gate, register it here. Each device gets its own key.",
+     "Device health tells you which device is online, and which one needs attention.",
+     "Device alerts shows the warnings. Acknowledge them when you have looked at the device.",
+     "In Enrolment, give each employee an access card or a PIN for the device.",
+     "Capture logs keeps the entries that could not be matched to a person, so that you can correct them.",
+     "Geo-fences are the areas on the map where attendance is allowed. Draw one for each building."
+    ]
+   },
+   {
+    "title": "Announcements",
+    "t": 356.7,
+    "steps": [
+     "Tell everyone the news with an announcement."
+    ]
+   },
+   {
+    "title": "Audit log",
+    "t": 366.2,
+    "steps": [
+     "The audit log shows the changes made in your hospital, with the person and the time."
+    ]
+   },
+   {
+    "title": "You can also open the daily work",
+    "t": 372.3,
+    "steps": [
+     "A Company Admin can also open the daily work: employees, attendance, leave, payroll, hiring and reports. The other videos show each of them. One rule protects you: the person who prepares the payroll cannot approve it."
+    ]
+   },
+   {
+    "title": "Sign out",
+    "t": 389.6,
+    "steps": [
+     "Your hospital is ready. Sign out from the menu with your name."
+    ]
+   }
+  ]
+ },
+ "setup": {
+  "title": "Company settings and roles, step by step",
+  "file": "setup.webm",
+  "seconds": 461,
+  "chapters": [
+   {
+    "title": "Company settings and roles",
+    "t": 0,
+    "steps": [
+     "This video shows the setup in detail: what the Super Admin does, what the Company Admin does, and how to give a role to a person, so that each person opens only the right pages."
+    ]
+   },
+   {
+    "title": "How access works",
+    "t": 12.6,
+    "steps": [
+     "Access has three levels. The Super Admin decides which modules the hospital has. The Company Admin decides which role can open each module. Then the Company Admin gives a role to each person. A person sees a page only when all three levels allow it."
+    ]
+   },
+   {
+    "title": "Super Admin: modules",
+    "t": 31.2,
+    "steps": [
+     "First, the Super Admin signs in.",
+     "Open Company Management and click the hospital.",
+     "Open the Modules tab. Tick each module that this hospital has paid for, and press Save modules. The Company Admin can switch a module off, but cannot add one that is not ticked here.",
+     "If the Company Admin is a new person, or forgot the password, press Reset admin password here."
+    ]
+   },
+   {
+    "title": "Company settings",
+    "t": 64.3,
+    "steps": [
+     "Now the Company Admin signs in.",
+     "Open Administration, then Company Settings. Everything about your hospital is here, in seven tabs. Begin with the name, the colour and the logo, and press Save.",
+     "Work locations are your buildings. Departments and designations are the parts of the hospital and the job titles. Regional and security has the time zone and the sign in safety rules.",
+     "In Leave and Holidays, check the leave types, how many days each person gets, and the holiday list.",
+     "In Employee, you can add your own fields and lists, set the HR rules, and choose who approves each request.",
+     "In Shifts, set the shift times. In Attendance, choose if people check in from the office, from home, or in the field.",
+     "In Letters and Notifications, change the text of messages and letters. In Payroll, add the salary components and the government rates."
+    ]
+   },
+   {
+    "title": "Job title and role",
+    "t": 136.6,
+    "steps": [
+     "Now the roles. The easiest way is the job title. Open Org structure, then Designations.",
+     "The Default role column shows the role of each job title. A staff nurse gets the Nurse role. An HR manager gets the HR Manager role. When you activate a new employee, this role is given automatically, together with General Employee. Press Edit to change the default role of a job title.",
+     "Let us see it. We add a person in housekeeping. Type the name, the phone number and the official e-mail.",
+     "Choose the job details. The designation is Attendant. This job title has no special role. Then add the emergency contact and save.",
+     "Press Activate employee. Copy the one time password for the employee. The login is ready, with the General Employee role. For doctors, nurses and technicians, the licence must be added and verified first. Until then the button stays closed."
+    ]
+   },
+   {
+    "title": "Give a role to a person",
+    "t": 213.6,
+    "steps": [
+     "To give another role, open Users. This list shows every login and its roles.",
+     "Click the person. Here is the login, the status, and the list of roles.",
+     "We make this person the head of housekeeping. Tick Department Head. A person can have more than one role.",
+     "Then choose the data scope. It decides whose records the person can see. All is the whole hospital. Facility is one building. Department is only their own department. Self is only their own records. For a department head, choose Department.",
+     "Press Save roles and scope. Read the change once more, and press Apply changes.",
+     "From the same place you can lock or disable a login, send a password reset, or ask for a second code at sign in. You cannot change your own roles. Another admin must do that.",
+     "Use this list to choose. HR Manager for the head of HR. Payroll Officer for the person who prepares salaries. Finance Approver for the person who approves them. Department Head for ward and department leaders. Doctor, Nurse and Technician for clinical staff. General Employee for everybody else. Give Company Admin only to one or two people you trust."
+    ]
+   },
+   {
+    "title": "Access rules for each role",
+    "t": 302.6,
+    "steps": [
+     "Next, the access rules. The first tab switches a module off for the whole hospital.",
+     "Open Access by role. Each row is a role, and each column is a module. A tick means that the role can open the module.",
+     "For example, department heads here should not open hiring. Remove the tick in the Recruitment column for Department Head and for General Employee. A person with several roles keeps a module if one of the roles allows it. So remove it for each role of that person.",
+     "In Employee actions, you can stop employees from doing something themselves. In Sign-in rules, you set the allowed hours and networks. Then press Save rules."
+    ]
+   },
+   {
+    "title": "See the result",
+    "t": 350.5,
+    "steps": [
+     "Now test it. Sign out, and sign in as the new person with the one time password.",
+     "The person chooses their own password.",
+     "Look at the menu on the left. It is the menu of a Department Head, not the menu of an administrator. If a person has several work roles, a role box appears at the top, where they choose the role they want to work with.",
+     "As a Department Head, the person can open approvals and the roster of the team. But there is no Recruitment in the menu, because we removed it."
+    ]
+   },
+   {
+    "title": "Make your own role",
+    "t": 392.4,
+    "steps": [
+     "What if no standard role fits? Then the Company Admin can make a new one.",
+     "Open Roles and permissions, and press New role. You can also press Clone to begin from a role that is almost right.",
+     "Type the name and a short description. Then tick only the permissions this person needs. Here, the front desk can see the employee list and the attendance. The data scope says whose records they see. Then press Create role.",
+     "The new role is now in the list of every user, under Custom roles. Open the person, tick it, save, and apply.",
+     "Every role change is kept in the audit log, with the name and the time."
+    ]
+   },
+   {
+    "title": "Remember",
+    "t": 443.4,
+    "steps": [
+     "Remember the order. Modules first, then company settings, then job titles with their role, then the person, and then the access rules. At the end, always sign in as that person, or ask them, to check that the menu is right."
+    ]
+   }
+  ]
+ },
+ "newuser": {
+  "title": "New user: your first sign-in",
+  "file": "newuser.webm",
+  "seconds": 112,
+  "chapters": [
+   {
+    "title": "Start here",
+    "t": 0,
+    "steps": [
+     "Are you using this application for the first time? This short video is for you. You need only two things: your login, and the one time password that you were given."
+    ]
+   },
+   {
+    "title": "First sign-in",
+    "t": 12.4,
+    "steps": [
+     "Open the application. Type your e-mail and the one time password. Press Sign in.",
+     "Now choose your own password. Type the one time password first, then your new password two times. Do not share it with anyone."
+    ]
+   },
+   {
+    "title": "The menu",
+    "t": 30.7,
+    "steps": [
+     "This is your home page. The menu is on the left. Click a group to open it, and click a page to go there. You see only the pages your role can use.",
+     "At the top right, the bell shows your notifications. The menu with your name has your profile, your account security, and Sign out."
+    ]
+   },
+   {
+    "title": "Check your profile",
+    "t": 53.2,
+    "steps": [
+     "First, check your profile. If something is wrong, press Request change. HR checks the change before it is saved."
+    ]
+   },
+   {
+    "title": "Your first day",
+    "t": 63.7,
+    "steps": [
+     "Every working day, open My attendance. Press Check in when you start, and Check out when you leave. Allow the location question from the browser.",
+     "Then upload the documents that HR asks for. The list shows what is missing.",
+     "If you need help, raise a request in Help Desk."
+    ]
+   },
+   {
+    "title": "Forgot password",
+    "t": 86,
+    "steps": [
+     "What if you forget the password? On the sign in page, press Forgot password.",
+     "Type your e-mail and ask for the code. A six digit code comes to your e-mail.",
+     "Type the code and your new password, and save. Then sign in with the new password. If no code comes, ask HR or your Company Admin to reset it."
+    ]
+   }
+  ]
+ },
+ "hr": {
+  "title": "HR: the complete daily work",
+  "file": "hr.webm",
+  "seconds": 460,
+  "chapters": [
+   {
+    "title": "HR Manager and HR Executive",
+    "t": 0,
+    "steps": [
+     "This part is for HR. From here we use the demo hospital, City Care, because it already has staff and history."
+    ]
+   },
+   {
+    "title": "Sign in",
+    "t": 9.5,
+    "steps": [
+     "Sign in with the HR login.",
+     "The dashboard shows headcount, absence, compliance and quick actions. Press Customise to choose your own cards."
+    ]
+   },
+   {
+    "title": "Employees",
+    "t": 24.9,
+    "steps": [
+     "This is the employee list. Search by name, filter by department, or export it. Click a person to open the file.",
+     "The employee file has personal details, employment, documents, credentials and history. Edit changes the details. Employment action is for a transfer, a promotion or a confirmation, and it can need an approval.",
+     "To add a person, open New Employee and fill the form. The Company Admin video shows it fully. After saving, press Activate employee to create the login.",
+     "To add many people together, use Bulk import.",
+     "When employees ask to change their details, the request comes here. Compare the old and the new value, then approve or reject.",
+     "Organisation shows the departments and the organisation chart."
+    ]
+   },
+   {
+    "title": "Hiring",
+    "t": 82.9,
+    "steps": [
+     "Hiring starts here. This page shows the open positions, the candidates in each stage, the interviews and the offers.",
+     "Step one is a requisition. That is a request to hire. Press New requisition, fill the position, the department, the number of people and the reason, and submit it for approval.",
+     "Step two. When the requisition is approved, publish a job posting. A public job appears on your careers page, and people can apply there.",
+     "Step three: candidates. Each person moves from applied, to screened, to interview, to offer. Press the button on the card to move it. You can also add a walk in or a referral yourself.",
+     "Step four: interviews. See who is on the panel, reschedule, and record the feedback.",
+     "Step five: the offer. Choose a letter template, the yearly salary and the joining date. Preview the letter, then send it.",
+     "Step six: onboarding. When the offer is accepted, a checklist starts. When everything on the list is done, activate the person as an employee."
+    ]
+   },
+   {
+    "title": "Attendance",
+    "t": 165.2,
+    "steps": [
+     "The live board shows who is at work now, who is late, and which department is short of staff.",
+     "Team attendance shows the whole month. P is present, A is absent, L is leave, and WO is weekly off.",
+     "Exceptions shows late arrivals, missing punches, and punches outside the allowed area.",
+     "When a person forgot to check in, they ask for a correction. Open the request, check it, and approve or reject.",
+     "Policy Attendance shows how the attendance rules apply to each person in the month.",
+     "The map shows where people checked in.",
+     "Geo-fences are the areas where check in is allowed.",
+     "Work modes decide where a person may check in: office, home, field or anywhere.",
+     "At the end of the month, lock the period. Then the attendance is fixed, and payroll can use it.",
+     "Attendance reports give you the daily register, the muster roll, late arrivals, absence and overtime."
+    ]
+   },
+   {
+    "title": "Rosters and leave",
+    "t": 234.2,
+    "steps": [
+     "Duty rosters. Open one to see each person and each shift. The Department Head video shows how to plan and publish.",
+     "Shifts and rules has the shift times, the minimum staff and the rest rules.",
+     "Here are the leave requests and all past decisions.",
+     "Keep the holiday calendar up to date. Attendance, leave and payroll use it."
+    ]
+   },
+   {
+    "title": "Performance",
+    "t": 261.5,
+    "steps": [
+     "Performance shows the appraisal progress and who has to act next.",
+     "Each year, HR opens an appraisal cycle with its dates and its rating scale.",
+     "Departments and people get goals with a weight.",
+     "This list shows every appraisal and its stage: self, manager, feedback from others, calibration and sign off.",
+     "In calibration, HR compares the ratings between departments, so that they are fair.",
+     "Probation. Decide to confirm, to extend, or not to confirm a new employee.",
+     "Training shows who needs a course and whose certificate ends soon. Assign a course to one person or to a whole department.",
+     "Outcomes turn a finished appraisal into an increment, a promotion, or an improvement plan."
+    ]
+   },
+   {
+    "title": "Compliance",
+    "t": 316.5,
+    "steps": [
+     "The compliance dashboard shows expired licences, missing documents, and people who may not work until they renew.",
+     "Check every licence and document that staff upload. Compare the copy, then record the verification.",
+     "The credential registry lists all licences with their end date.",
+     "The requirements matrix says which licence each job title needs.",
+     "Fitness to work blocks show the people who cannot be put on a shift, for example because a licence has expired.",
+     "The document library keeps policies and official documents.",
+     "Send a document for signature, or ask staff to confirm that they have read a policy.",
+     "For an inspection, an audit pack collects the proof in one place.",
+     "Registers are the official lists for labour law and compliance.",
+     "ISO and compliance controls keeps the controls, the certificates and the audit findings."
+    ]
+   },
+   {
+    "title": "Help desk and exits",
+    "t": 379,
+    "steps": [
+     "The help desk queue has the questions from staff. Open one, assign it to yourself, write a reply, and resolve it.",
+     "Complaints are private. Open a case, reply to the person, and close it with the action you took. An anonymous complaint does not show the name.",
+     "When a person leaves, the exit goes through manager review, HR approval and clearance. The final payment is prepared in payroll."
+    ]
+   },
+   {
+    "title": "Reports",
+    "t": 410,
+    "steps": [
+     "HR can also follow the payroll of the month. The payroll officer prepares it.",
+     "Reports has a ready list for attendance, leave, payroll, compliance and staff. Open one, choose the filters, and download it.",
+     "In the report builder you can make your own report.",
+     "Scheduled reports are prepared automatically, every day, week or month.",
+     "My reports keeps the files you made and the reports shared with you."
+    ]
+   },
+   {
+    "title": "Setup pages",
+    "t": 442.9,
+    "steps": [
+     "HR can also open many setup pages: users, master data, templates, workflows and more. The Company Admin video explains them."
+    ]
+   },
+   {
+    "title": "Sign out",
+    "t": 454.2,
+    "steps": [
+     "That is the complete HR work. Sign out when you finish."
+    ]
+   }
+  ]
+ },
+ "payroll": {
+  "title": "Payroll and Finance: from attendance to salary",
+  "file": "payroll.webm",
+  "seconds": 281,
+  "chapters": [
+   {
+    "title": "Payroll and Finance",
+    "t": 0,
+    "steps": [
+     "This part shows the salary work. One person can never do everything. The payroll officer prepares the salary. The finance approver checks, approves and locks it. The Company Admin, or a second payroll officer, confirms the payment."
+    ]
+   },
+   {
+    "title": "Sign in",
+    "t": 18.4,
+    "steps": [
+     "Sign in with the payroll login."
+    ]
+   },
+   {
+    "title": "Payroll home",
+    "t": 24.9,
+    "steps": [
+     "The payroll page shows the current month and its step. It also shows what is waiting, the last six months, and the cost of each department."
+    ]
+   },
+   {
+    "title": "Salary setup",
+    "t": 35.2,
+    "steps": [
+     "First the salary setup. Components are the parts of the salary, such as basic pay, house rent and provident fund.",
+     "A structure joins the components for one group of staff, for example nurses. In Employee salaries, you give each person a structure and a yearly amount.",
+     "Statutory configuration holds the government rules: provident fund, ESI, professional tax and income tax. When a rate changes, add a new version with its start date. Ask your tax adviser to confirm the rates.",
+     "Allowances are special payments, such as the night duty allowance.",
+     "Compensation shows the salary of one employee."
+    ]
+   },
+   {
+    "title": "Before the run",
+    "t": 82.7,
+    "steps": [
+     "Before you run payroll, check the new bank accounts that employees sent.",
+     "Claims that the manager approved come to finance review, and then to ready to pay.",
+     "Travel requests and their settlements are here.",
+     "Loans and salary advances are repaid in monthly parts from the salary. Full and final, at the top, is the last payment for a person who leaves."
+    ]
+   },
+   {
+    "title": "Prepare the run",
+    "t": 111.2,
+    "steps": [
+     "Now the monthly run. Press New run to start a month. This locks the attendance and leave of that month.",
+     "Here is the November run. The steps are at the top: create, compute, review, approve, lock, outputs and disburse. Compute calculates every salary.",
+     "Open Register to see each employee: gross pay, deductions and net pay.",
+     "Always open Exceptions. A warning must be checked. A blocking problem stops the approval. Correct the cause, then press Recompute.",
+     "Here one employee has more deductions than salary. If you cannot correct it today, press Hold salary and write the reason. Then everybody else can still be paid.",
+     "The salary must now be calculated again. Press Compute. When it is finished, the run is ready for approval."
+    ]
+   },
+   {
+    "title": "Finance approval",
+    "t": 172.4,
+    "steps": [
+     "The payroll officer is finished. Now the finance approver signs in.",
+     "Open the same run. Check the summary, the register and the exceptions.",
+     "If something is wrong, press Send back and write the reason. If all is correct, press Approve."
+    ]
+   },
+   {
+    "title": "Lock and pay",
+    "t": 198,
+    "steps": [
+     "After the approval, the finance approver also presses Lock run. Now nobody can change the numbers.",
+     "The payroll officer signs in again and opens the locked run.",
+     "In Outputs, first generate the payslips. Every employee is told that the payslip is ready. Then generate the bank file, and upload it in your bank. The application does not send money itself. The government registers are here too.",
+     "When the bank has paid, the Company Admin, or a second payroll officer, signs in and opens the run.",
+     "Press Disburse. Type the bank reference and the payment date, and confirm. The month is finished. The timeline shows who did each step."
+    ]
+   },
+   {
+    "title": "Payroll reports",
+    "t": 262.9,
+    "steps": [
+     "Payroll reports has the salary register, the cost by department, provident fund, ESI, professional tax and income tax. Download them for your records."
+    ]
+   },
+   {
+    "title": "Sign out",
+    "t": 275.6,
+    "steps": [
+     "That is the monthly payroll. Sign out when you finish."
+    ]
+   }
+  ]
+ },
+ "head": {
+  "title": "Department Head: your team every day",
+  "file": "head.webm",
+  "seconds": 174,
+  "chapters": [
+   {
+    "title": "Department Head",
+    "t": 0,
+    "steps": [
+     "This part is for a department head, such as the head of intensive care. You plan the shifts, approve requests, and look after your team."
+    ]
+   },
+   {
+    "title": "Sign in",
+    "t": 10.2,
+    "steps": [
+     "Sign in with your login."
+    ]
+   },
+   {
+    "title": "Approvals",
+    "t": 16.7,
+    "steps": [
+     "Start every day with Approvals. The requests that wait for you are in one list.",
+     "Open a request, read the details, and press Approve. If you reject, you must write the reason."
+    ]
+   },
+   {
+    "title": "Duty roster",
+    "t": 32.4,
+    "steps": [
+     "Duty roster. Press New roster, choose the department, week or month, and the start date.",
+     "Open a roster. Each row is a person, and each column is a day. Click a cell to change the shift.",
+     "Auto-schedule fills the roster for you. Validate and publish checks for problems, such as too few staff or too little rest. After you publish, everybody can see their shifts.",
+     "Here you can read the shift times, the minimum staff and the rest rules."
+    ]
+   },
+   {
+    "title": "Team attendance",
+    "t": 68.3,
+    "steps": [
+     "The live board shows who in your team is here now, who is late, and who is missing.",
+     "Team attendance shows the month for each person.",
+     "Corrections of attendance. Open the request, compare the times, and approve or reject.",
+     "Exceptions shows late arrivals, missing punches and wrong locations.",
+     "You can also download the attendance reports of your team."
+    ]
+   },
+   {
+    "title": "Leave",
+    "t": 96.8,
+    "steps": [
+     "Leave requests of your team. Open one to see the dates and the reason.",
+     "Before you approve, think about who else is away on these days. Then press Approve or Reject."
+    ]
+   },
+   {
+    "title": "Claims",
+    "t": 110.3,
+    "steps": [
+     "For claims, you confirm that the cost was for work. Finance then checks the receipt."
+    ]
+   },
+   {
+    "title": "Hiring",
+    "t": 117.6,
+    "steps": [
+     "If you need more staff, raise a requisition here. It goes for approval, and then HR starts hiring.",
+     "When you are on an interview panel, the interview is here. Add your feedback after the interview."
+    ]
+   },
+   {
+    "title": "Performance",
+    "t": 133.6,
+    "steps": [
+     "See the goals of your department and your team.",
+     "Open an appraisal to read the self assessment and give your ratings.",
+     "For a new person in probation, recommend to confirm or extend. HR decides.",
+     "Check that the training of your team is still valid."
+    ]
+   },
+   {
+    "title": "Exits",
+    "t": 155.4,
+    "steps": [
+     "When someone in your team resigns, you give your review here."
+    ]
+   },
+   {
+    "title": "Reports",
+    "t": 160.4,
+    "steps": [
+     "These are the reports that your role can open."
+    ]
+   },
+   {
+    "title": "Sign out",
+    "t": 164.2,
+    "steps": [
+     "You also have your own leave, payslip and profile. The Employee video shows them. Sign out when you finish."
+    ]
+   }
+  ]
+ },
+ "employee": {
+  "title": "Employee: attendance, leave, payslip and more",
+  "file": "employee.webm",
+  "seconds": 234,
+  "chapters": [
+   {
+    "title": "Every employee",
+    "t": 0,
+    "steps": [
+     "This part is for every employee: doctors, nurses, technicians and all other staff. These pages are your own self service."
+    ]
+   },
+   {
+    "title": "Sign in",
+    "t": 10.3,
+    "steps": [
+     "Sign in with your login. Here we use a nurse.",
+     "This is your home page, with your day at a glance."
+    ]
+   },
+   {
+    "title": "Attendance",
+    "t": 21.3,
+    "steps": [
+     "My attendance. Press Check in when you start work, and Check out when you leave. The browser asks for your location. Press allow.",
+     "Monthly record shows every day of the month.",
+     "Forgot to check in or out? Press Request regularisation. Choose the date, what was wrong, the correct time and the reason. Your manager approves it."
+    ]
+   },
+   {
+    "title": "Roster",
+    "t": 48.5,
+    "steps": [
+     "My roster shows your next shifts. You can ask to swap a shift, take an open shift, and see your on-call days."
+    ]
+   },
+   {
+    "title": "Leave",
+    "t": 57.9,
+    "steps": [
+     "My Leave shows your balance for each leave type.",
+     "Press Apply for leave. Choose the type, the dates and the reason. Then submit the request.",
+     "In My requests you can see the status. Team calendar shows who else is away."
+    ]
+   },
+   {
+    "title": "Payslip and bank",
+    "t": 78.2,
+    "steps": [
+     "My payslips. Download the payslip of each month and your tax statement.",
+     "Bank details show where your salary goes. A change is checked before it is used."
+    ]
+   },
+   {
+    "title": "Claims and travel",
+    "t": 91.4,
+    "steps": [
+     "My claims. Press New claim for money you spent for work. Fill the date, the category and the amount, add the receipt, and submit.",
+     "My travel is for work trips. Send the request before you travel, and add the real costs after the trip."
+    ]
+   },
+   {
+    "title": "Growth",
+    "t": 111,
+    "steps": [
+     "My goals shows what you should reach this year.",
+     "My appraisal. Start the self assessment, give your own ratings, write a comment and submit. Then your manager reviews it. At the end you read the result and acknowledge it.",
+     "My training shows your courses, the due dates and your certificates.",
+     "In 360 feedback, you are sometimes asked to give your opinion about a colleague."
+    ]
+   },
+   {
+    "title": "Documents and licences",
+    "t": 139.9,
+    "steps": [
+     "My documents. Upload what HR needs, such as your identity card and your certificates.",
+     "My credentials is for your professional licences. Add the number, the dates and a copy, and renew them on time. Without a valid licence you can be blocked from shifts.",
+     "Sign and acknowledge. Read the policy or the letter, then sign it or confirm it."
+    ]
+   },
+   {
+    "title": "Help and requests",
+    "t": 167.2,
+    "steps": [
+     "Help Desk is for computer problems and HR questions.",
+     "Choose IT or HR, the subcategory and the priority, and describe the problem. Then submit. You can follow the answer on this page.",
+     "Feedback and Complaints. You can write openly, confidentially, or without your name.",
+     "My Requests is one list of the things you asked for, with the status."
+    ]
+   },
+   {
+    "title": "Information",
+    "t": 196.6,
+    "steps": [
+     "Announcements has the news of the hospital.",
+     "In the staff directory you can find a colleague and their department.",
+     "The directors directory has the contacts of the management.",
+     "Notifications keeps your messages. Click one to open the page."
+    ]
+   },
+   {
+    "title": "Profile",
+    "t": 215.5,
+    "steps": [
+     "In My profile, check your details. Press Request change when your phone or address changes."
+    ]
+   },
+   {
+    "title": "Leaving",
+    "t": 223.4,
+    "steps": [
+     "If you want to leave the hospital, send your resignation here with the reason and the last working day."
+    ]
+   },
+   {
+    "title": "Sign out",
+    "t": 230.3,
+    "steps": [
+     "Always sign out on a shared computer."
+    ]
+   }
+  ]
+ },
+ "public": {
+  "title": "Careers page and attendance kiosk",
+  "file": "public.webm",
+  "seconds": 43,
+  "chapters": [
+   {
+    "title": "Pages without a login",
+    "t": 0,
+    "steps": [
+     "Two pages work without a login: the careers page for people who want a job, and the attendance kiosk at the gate."
+    ]
+   },
+   {
+    "title": "Careers page",
+    "t": 8.2,
+    "steps": [
+     "This is the careers page. It shows the jobs that HR published. You can share this link on your website.",
+     "The applicant opens a job, reads it, and presses Apply. They fill in their details and add a resume. The application then appears in the candidate list of HR."
+    ]
+   },
+   {
+    "title": "Attendance kiosk",
+    "t": 29.5,
+    "steps": [
+     "This is the kiosk page for a tablet at the gate. The Company Admin registers the tablet once. Then staff can check in there. No fingerprint or face data is stored."
+    ]
+   }
+  ]
+ },
+ "full": {
+  "title": "The complete guide, start to finish",
+  "file": "full.webm",
+  "seconds": 2479,
+  "chapters": [
+   {
+    "title": "What this application does",
+    "t": 0,
+    "steps": []
+   },
+   {
+    "title": "Super Admin: create and manage hospitals",
+    "t": 67.6,
+    "steps": []
+   },
+   {
+    "title": "Company Admin: set up your hospital",
+    "t": 287.3,
+    "steps": []
+   },
+   {
+    "title": "Company settings and roles, step by step",
+    "t": 682.6,
+    "steps": []
+   },
+   {
+    "title": "New user: your first sign-in",
+    "t": 1143.7,
+    "steps": []
+   },
+   {
+    "title": "HR: the complete daily work",
+    "t": 1255.3,
+    "steps": []
+   },
+   {
+    "title": "Payroll and Finance: from attendance to salary",
+    "t": 1715.1,
+    "steps": []
+   },
+   {
+    "title": "Department Head: your team every day",
+    "t": 1995.9,
+    "steps": []
+   },
+   {
+    "title": "Employee: attendance, leave, payslip and more",
+    "t": 2169.7,
+    "steps": []
+   },
+   {
+    "title": "Careers page and attendance kiosk",
+    "t": 2404.1,
+    "steps": []
+   },
+   {
+    "title": "Quick reminder",
+    "t": 2446.6,
+    "steps": []
+   }
+  ]
+ }
+}

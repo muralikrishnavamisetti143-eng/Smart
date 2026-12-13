@@ -4,7 +4,7 @@ import { Briefcase, CalendarDays, MapPin } from 'lucide-react';
 import { Badge, Card, EmptyState, ErrorState, SearchInput, Select, Skeleton } from '@/components/ui';
 import { apiErrorMessage } from '@/lib/http';
 import { formatDate, titleCase } from '@/lib/utils';
-import { usePortalJobs } from '../../api';
+import { usePortalCompany, usePortalJobs } from '../../api';
 import { EMPLOYMENT_TYPE_OPTIONS } from '../../components/shared';
 import { PortalLayout } from './PortalLayout';
 
@@ -15,12 +15,13 @@ export default function CareersPage() {
   const [fac, setFac] = useState('');
   const jobs = usePortalJobs({ q: q || undefined, department_id: dept || undefined, employment_type: type || undefined, facility_id: fac || undefined });
   const facets = jobs.data?.facets;
+  const company = usePortalCompany().data?.name;
 
   return (
     <PortalLayout>
       <section className="mb-8 rounded-2xl bg-gradient-to-br from-brand-600 to-brand-800 px-6 py-10 text-white">
         <h1 className="text-2xl font-semibold sm:text-3xl">Care is a team effort. Join ours.</h1>
-        <p className="mt-2 max-w-xl text-sm text-white/80">Explore open clinical and non-clinical roles across City General Hospital, Northside Women &amp; Child Centre and Whitefield Clinic.</p>
+        <p className="mt-2 max-w-xl text-sm text-white/80">Explore open clinical and non-clinical roles{company ? ` at ${company}` : ''}.</p>
       </section>
 
       <div className="mb-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">

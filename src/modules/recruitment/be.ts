@@ -605,6 +605,7 @@ function toPortalJob(j: Raw): PortalJob & { department_id?: string; facility_id?
     employment_type: j.employment_type ?? 'permanent',
     published_at: j.published_at ?? null,
     closing_at: j.closing_at ?? null,
+    privacy_notice: j.privacy_notice,
     department_id: j.department_id,
     facility_id: j.facility_id,
   };

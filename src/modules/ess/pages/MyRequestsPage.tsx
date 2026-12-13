@@ -19,6 +19,7 @@ import {
   type Column,
 } from '@/components/ui';
 import { usePermissions } from '@/auth/store';
+import { pathAvailable } from '@/auth/modules';
 import { apiErrorMessage } from '@/lib/http';
 import { useApiMutation } from '@/lib/query';
 import { cn, dayjs, formatDate, formatDateTime, fromNow } from '@/lib/utils';
@@ -235,7 +236,8 @@ function RequestRow({ r, open, onToggle }: { r: MyRequestItem; open: boolean; on
 
 /** Clearance tasks routed to me (IT/Finance/Admin/Department owners) for colleagues who are leaving. */
 function ClearanceTasksForMe() {
-  const tasks = useMyClearanceTasks();
+  const { user } = usePermissions();
+  const tasks = useMyClearanceTasks(pathAvailable('/separations', user?.modules));
   const update = useApiMutation((v: { id: string; status: string }) => separationApi.updateTask(v.id, { status: v.status }), {
     invalidate: [keys.clearance, keys.separations],
     success: 'Clearance task updated',

@@ -160,7 +160,7 @@ export function RegistersPage() {
     { to: '/reports/comp_mandatory_docs', title: 'Mandatory-document compliance', desc: 'Who holds / is missing each required document', icon: ScrollText },
     { to: '/reports/comp_training', title: 'Mandatory-training compliance', desc: 'Completion & expiry per role; flags fitness-to-work gaps', icon: FileSpreadsheet },
     { to: '/compliance/fitness-blocks', title: 'Fitness-to-work blocks', desc: 'Active & historical, reason, raised/cleared', icon: ShieldCheck },
-    { to: '/compliance/signatures?tab=campaigns', title: 'Acknowledgement status', desc: 'Completion per policy campaign', icon: ScrollText },
+    ...(can('compliance.esign') ? [{ to: '/compliance/signatures?tab=campaigns', title: 'Acknowledgement status', desc: 'Completion per policy campaign', icon: ScrollText }] : []),
   ];
   return (
     <div>

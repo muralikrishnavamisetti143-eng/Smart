@@ -143,7 +143,7 @@ export const useSeparations = (p: Params) =>
 export const useSeparation = (id?: string) => useQuery({ queryKey: [...keys.separations, 'detail', id], queryFn: () => separationApi.get(id!), enabled: !!id });
 export const useClearanceTasks = (id?: string) =>
   useQuery({ queryKey: [...keys.clearance, 'sep', id], queryFn: () => separationApi.tasks(id!), enabled: !!id });
-export const useMyClearanceTasks = () => useQuery({ queryKey: [...keys.clearance, 'mine'], queryFn: separationApi.myTasks });
+export const useMyClearanceTasks = (enabled = true) => useQuery({ enabled, queryKey: [...keys.clearance, 'mine'], queryFn: separationApi.myTasks });
 
 /* ---------------- Announcements & directory ---------------- */
 export const announcementsApi = {

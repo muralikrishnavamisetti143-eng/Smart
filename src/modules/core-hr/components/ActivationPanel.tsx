@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { OneTimeLoginModal, type OneTimeLogin } from '@/components/OneTimeLoginModal';
 import { useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, CircleAlert, Rocket } from 'lucide-react';
 import { toast } from 'sonner';
@@ -14,6 +16,7 @@ import type { EmployeeDetail } from '../types';
  */
 export function ActivationPanel({ employee }: { employee: EmployeeDetail }) {
   const qc = useQueryClient();
+  const [login, setLogin] = useState<OneTimeLogin | null>(null);
   const check = useActivationCheck(employee.id, true);
   const refresh = () => {
     qc.invalidateQueries({ queryKey: coreKeys.activation(employee.id) });
@@ -21,8 +24,13 @@ export function ActivationPanel({ employee }: { employee: EmployeeDetail }) {
   };
   const activate = useApiMutation(() => coreApi.activate(employee.id), {
     success: (e) => `Activated — employee code ${e.employee_code} and self-service login created`,
-    onSuccess: refresh,
+    // Refreshing removes this panel, so show the one-time password first.
+    onSuccess: (e) => (e.one_time_login ? setLogin(e.one_time_login) : refresh()),
   });
+  const closeLogin = () => {
+    setLogin(null);
+    refresh();
+  };
   const markDone = async (body: { documents?: boolean; background?: boolean; credentials?: boolean }) => {
     try {
       await coreApi.onboardingChecks(employee.id, body);
@@ -34,6 +42,7 @@ export function ActivationPanel({ employee }: { employee: EmployeeDetail }) {
 
   return (
     <Card className="border-brand-200 bg-brand-50/40">
+      <OneTimeLoginModal login={login} title="Employee activated" onClose={closeLogin} />
       <CardHeader
         title="Pre-boarding — ready to activate?"
         subtitle="Activation generates the employee code and self-service login, and makes the employee visible to attendance, roster and payroll."

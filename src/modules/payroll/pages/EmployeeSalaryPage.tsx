@@ -7,7 +7,14 @@ import { apiErrorCode, apiErrorMessage } from '@/lib/http';
 import { formatDate, formatDateTime } from '@/lib/utils';
 import { previewSalary, useAssignSalary, useComponents, useEmployeeSalary, useStructures } from '../api';
 import { BreakupTable, EmployeeCell, Money, MoneyInput, QueryState, fieldErrors, moneyStr, periodLabel } from '../components/common';
-import type { EmployeeSalaryDetail, SalaryBreakup } from '../types';
+import type { BreakupLine, EmployeeSalaryDetail, SalaryBreakup } from '../types';
+
+/** Exact x12 on decimal strings (no float maths on money). */
+const yearly = (v: string) => {
+  const paise = (BigInt(Math.round(Number(v) * 100)) * 12n).toString().padStart(3, '0');
+  return `${paise.slice(0, -2)}.${paise.slice(-2)}`;
+};
+const yearlyLines = (lines: BreakupLine[]) => lines.map((l) => ({ ...l, amount: yearly(l.amount) }));
 
 export default function EmployeeSalaryPage() {
   const { id = '' } = useParams();
@@ -44,10 +51,16 @@ export default function EmployeeSalaryPage() {
             {editing && <AssignForm detail={d} onDone={() => setEditing(false)} />}
             {d.current && d.breakup ? (
               <div className="grid gap-6 xl:grid-cols-3">
-                <Card className="xl:col-span-2">
+                <div className="space-y-6 xl:col-span-2">
+                <Card>
                   <CardHeader title="Monthly breakup (fixed components)" subtitle={`${d.current.structure_name} · effective ${formatDate(d.current.effective_from)} · CTC ≠ take-home`} />
                   <BreakupTable earnings={d.breakup.earnings} deductions={d.breakup.deductions} employer={d.breakup.employer} gross={d.breakup.gross_monthly} deductionsTotal={d.breakup.deductions_monthly} net={d.breakup.net_monthly} netLabel="Estimated monthly take-home" />
                 </Card>
+                <Card>
+                  <CardHeader title="Annual breakdown" subtitle="Fixed components for 12 months" />
+                  <BreakupTable earnings={yearlyLines(d.breakup.earnings)} deductions={yearlyLines(d.breakup.deductions)} employer={yearlyLines(d.breakup.employer)} gross={yearly(d.breakup.gross_monthly)} deductionsTotal={yearly(d.breakup.deductions_monthly)} net={yearly(d.breakup.net_monthly)} netLabel="Estimated annual take-home" />
+                </Card>
+                </div>
                 <div className="space-y-6">
                   <Card>
                     <CardHeader title="Assignment" />

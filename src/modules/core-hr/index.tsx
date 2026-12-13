@@ -1,5 +1,5 @@
 ﻿import { lazy } from 'react';
-import { Building2, Inbox, UserCircle2, Users } from 'lucide-react';
+import { Building2, Inbox, Upload, UserCircle2, UserPlus, Users } from 'lucide-react';
 import type { AppModule } from '../types';
 
 const EmployeeDirectoryPage = lazy(() => import('./pages/EmployeeDirectoryPage').then((m) => ({ default: m.EmployeeDirectoryPage })));
@@ -19,7 +19,9 @@ export const coreHrModule: AppModule = {
       label: 'People',
       order: 20,
       items: [
-        { label: 'Employees', path: '/employees', icon: Users, permission: 'employee.view' },
+        { label: 'New Employee', path: '/employees/new', icon: UserPlus, permission: 'employee.create' },
+        { label: 'View Employees', path: '/employees', icon: Users, permission: 'employee.view' },
+        { label: 'Employee Import', path: '/employees/import', icon: Upload, permission: 'employee.import' },
         { label: 'Organisation', path: '/org', icon: Building2, permission: ['org.view', 'admin.facilities.manage'] },
         { label: 'Change Requests', path: '/change-requests', icon: Inbox, permission: 'employee.changerequest.approve' },
       ],

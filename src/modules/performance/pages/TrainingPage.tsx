@@ -261,7 +261,7 @@ export default function TrainingPage() {
                 Assign training
               </Button>
             </Can>
-            <Can permission="training.manage">
+            <Can permission="performance.manage">
               <Button icon={<Plus className="h-4 w-4" />} onClick={() => setCreate(true)}>
                 Add to catalogue
               </Button>

@@ -19,6 +19,20 @@ export interface SessionUser {
   /** Server-sent explicit permissions (preferred). Falls back to role map when absent. */
   permissions?: string[];
   mfa_enabled?: boolean;
+  /** The company this session belongs to (SaaS). Absent for Super Admins and in demo mode. */
+  company?: CompanyRef;
+  /** Modules this user may open: subscription − switched off by the Company Admin − blocked for the role. */
+  modules?: string[];
+  /** Platform Super Admin: manages companies, has no access to company data. */
+  platform?: boolean;
+  must_change_password?: boolean;
+}
+
+export interface CompanyRef {
+  id: string;
+  code: string;
+  name: string;
+  branding: { color?: string; logo?: string };
 }
 
 interface AuthState {
@@ -27,6 +41,7 @@ interface AuthState {
   refreshToken: string | null;
   setSession: (s: { user: SessionUser; access_token: string; refresh_token: string }) => void;
   setTokens: (access: string, refresh?: string) => void;
+  updateUser: (patch: Partial<SessionUser>) => void;
   switchRole: (role: RoleCode) => void;
   logout: () => void;
 }
@@ -41,6 +56,7 @@ export const useAuth = create<AuthState>()(
         set({ user, accessToken: access_token, refreshToken: refresh_token }),
       setTokens: (access, refresh) =>
         set((s) => ({ accessToken: access, refreshToken: refresh ?? s.refreshToken })),
+      updateUser: (patch) => set((s) => (s.user ? { user: { ...s.user, ...patch } } : s)),
       switchRole: (role) => set((s) => (s.user && s.user.roles.includes(role) ? { user: { ...s.user, active_role: role } } : s)),
       logout: () => set({ user: null, accessToken: null, refreshToken: null }),
     }),
@@ -58,6 +74,17 @@ export function usePermissions() {
   return {
     user,
     perms,
-    can: (p?: string | string[]) => can(perms, p),
+    // Self-service needs an employee record. A Company Admin without one has every permission but no own data.
+    can: (p?: string | string[]) => {
+      if (!p || !user || user.employee_id) return can(perms, p);
+      const rest = [p].flat().filter((x) => !x.startsWith('self.'));
+      return rest.length > 0 && can(perms, rest);
+    },
   };
+}
+
+/** Public job page of the signed-in user's company. */
+export function careersUrl(slug: string) {
+  const code = useAuth.getState().user?.company?.code;
+  return `/careers/${slug}${code ? `?company=${code}` : ''}`;
 }

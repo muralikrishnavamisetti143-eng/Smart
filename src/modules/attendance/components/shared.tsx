@@ -1,4 +1,4 @@
-﻿import { useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Building2, Globe, Lock, MapPin, MapPinOff, Smartphone, CreditCard } from 'lucide-react';
 import { Avatar, Badge, Select, StatusBadge, type Option } from '@/components/ui';
 import { useEmployeeOptions, employeeOptions } from '@/api/lookups';
@@ -16,13 +16,13 @@ export function LiveStatusBadge({ status }: { status: LiveStatus }) {
 }
 
 export function EmployeeCell({ emp, sub }: { emp?: EmployeeRef | null; sub?: ReactNode }) {
-  if (!emp) return <span className="text-ink-muted">â€”</span>;
+  if (!emp) return <span className="text-ink-muted">—</span>;
   return (
     <div className="flex min-w-0 items-center gap-2.5">
       <Avatar name={emp.name} src={emp.photo_url} size="sm" />
       <div className="min-w-0">
         <p className="truncate text-sm font-medium text-ink">{emp.name}</p>
-        <p className="truncate text-xs text-ink-muted">{sub ?? [emp.employee_code, emp.designation].filter(Boolean).join(' Â· ')}</p>
+        <p className="truncate text-xs text-ink-muted">{sub ?? [emp.employee_code, emp.designation].filter(Boolean).join(' · ')}</p>
       </div>
     </div>
   );
@@ -32,7 +32,7 @@ export function ShiftLabel({ shift }: { shift?: ShiftInfo | null }) {
   if (!shift) return <span className="text-ink-muted">No shift</span>;
   return (
     <span className="whitespace-nowrap">
-      {shift.name} <span className="text-ink-muted">({shift.start}â€“{shift.end}{shift.crosses_midnight ? ' +1' : ''})</span>
+      {shift.name} <span className="text-ink-muted">({shift.start}–{shift.end}{shift.crosses_midnight ? ' +1' : ''})</span>
     </span>
   );
 }
@@ -40,7 +40,7 @@ export function ShiftLabel({ shift }: { shift?: ShiftInfo | null }) {
 const SOURCE_ICON: Record<PunchSource, typeof Globe> = { web: Globe, mobile: Smartphone, kiosk: Building2, card: CreditCard };
 
 export function SourceChip({ source }: { source?: PunchSource | null }) {
-  if (!source) return <span className="text-ink-muted">â€”</span>;
+  if (!source) return <span className="text-ink-muted">—</span>;
   const Icon = SOURCE_ICON[source];
   return (
     <span className="inline-flex items-center gap-1 text-xs text-ink-soft">
@@ -50,7 +50,7 @@ export function SourceChip({ source }: { source?: PunchSource | null }) {
   );
 }
 
-/** Coarse location status â€” precise coordinates are never shown here. */
+/** Coarse location status — precise coordinates are never shown here. */
 export function LocationChip({ status, masked, fenceName }: { status: LocationStatus; masked?: boolean; fenceName?: string | null }) {
   if (status === 'not_required') return <Badge tone="gray">On-site device / no rule</Badge>;
   if (status === 'unknown') return <Badge tone="gray" icon={<MapPinOff className="h-3 w-3" aria-hidden />}>No location</Badge>;
@@ -77,17 +77,17 @@ export function PunchList({ events, emptyText = 'No punches recorded.' }: { even
         <li key={e.id} className="flex flex-wrap items-start justify-between gap-2 py-2.5">
           <div className="min-w-0">
             <p className="text-sm font-medium text-ink">
-              {e.direction === 'in' ? 'Check-in' : 'Check-out'} Â· {formatTime(e.timestamp)}
+              {e.direction === 'in' ? 'Check-in' : 'Check-out'} · {formatTime(e.timestamp)}
             </p>
             <div className="mt-1 flex flex-wrap items-center gap-2">
               <SourceChip source={e.source} />
               <LocationChip status={e.location_status} masked={e.location_masked} fenceName={e.fence_name} />
-              {e.accuracy_m ? <span className="text-xs text-ink-muted">Â±{e.accuracy_m} m</span> : null}
+              {e.accuracy_m ? <span className="text-xs text-ink-muted">±{e.accuracy_m} m</span> : null}
               {e.device_name && <span className="text-xs text-ink-muted">{e.device_name}</span>}
             </div>
             {e.reason_code && (
               <p className="mt-1 text-xs text-ink-muted">
-                <span className="font-mono">{e.reason_code}</span> â€” {REASON_LABEL[e.reason_code]}
+                <span className="font-mono">{e.reason_code}</span> — {REASON_LABEL[e.reason_code]}
               </p>
             )}
             {e.location && (
@@ -130,12 +130,12 @@ export function EmployeeSelect({
     <div className="space-y-1.5">
       <input
         className="block h-8 w-full rounded-md border border-slate-200 px-2 text-xs placeholder:text-slate-400 focus:border-brand-500 focus:outline-none"
-        placeholder="Type to filterâ€¦"
+        placeholder="Type to filter…"
         value={q}
         onChange={(e) => setQ(e.target.value)}
         aria-label="Filter employees"
       />
-      <Select id={id} value={value} onChange={(e) => onChange(e.target.value)} options={opts} placeholder={isLoading ? 'Loadingâ€¦' : placeholder} invalid={invalid} className={cn(!value && 'text-slate-400')} />
+      <Select id={id} value={value} onChange={(e) => onChange(e.target.value)} options={opts} placeholder={isLoading ? 'Loading…' : placeholder} invalid={invalid} className={cn(!value && 'text-slate-400')} />
     </div>
   );
 }

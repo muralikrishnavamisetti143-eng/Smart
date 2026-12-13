@@ -63,7 +63,7 @@ export function RequisitionForm({ open, onClose, initial, onSaved }: { open: boo
           }
         : {
             title: '',
-            facility_id: user?.facility_id ?? 'fac_main',
+            facility_id: user?.facility_id ?? '',
             department_id: isHrUser ? '' : user?.department_id ?? '',
             designation_id: '',
             grade_id: '',

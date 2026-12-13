@@ -69,13 +69,16 @@ export default function RoleEditorPage() {
     if (key === loadedKey) return;
     if (!isNew && !role.data) return;
     if (isNew && cloneFrom && !source) return;
+    if (isNew && !cat.data) return;
+    // A new role starts with the dashboard, but only where the server's catalogue has that permission.
+    const starter = (cat.data?.modules ?? []).flatMap((m) => m.permissions).filter((p) => p.code === 'dashboard.view').map((p) => p.code);
     setName(isNew ? (r ? `${r.name} (copy)` : '') : r!.name);
     setDescription(isNew ? (r ? `Cloned from ${r.name}.` : '') : r!.description ?? '');
-    setPerms(new Set((r?.permissions ?? ['dashboard.view']).filter((p) => p !== '*')));
+    setPerms(new Set((r?.permissions ?? starter).filter((p) => p !== '*')));
     setScope(r?.data_scope === 'team' ? 'department' : r?.data_scope ?? 'self');
     setFacScope(r?.facility_scope ?? []);
     setLoadedKey(key);
-  }, [isNew, source, role.data, cloneFrom, loadedKey]);
+  }, [isNew, source, role.data, cat.data, cloneFrom, loadedKey]);
 
   const grantor = useMemo(() => new Set(cat.data?.grantor_permissions ?? []), [cat.data]);
   const isSystem = !!role.data?.system;

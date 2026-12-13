@@ -107,6 +107,7 @@ export const fromBeDesignation = (d: BeDesignation): Designation => ({
   code: d.code,
   name: d.name,
   clinical: !!d.is_clinical,
+  default_role_code: d.default_role_code ?? null,
   cadre: d.category === 'non_clinical' ? 'admin' : d.category,
   status: d.active === false ? 'inactive' : 'active',
 });

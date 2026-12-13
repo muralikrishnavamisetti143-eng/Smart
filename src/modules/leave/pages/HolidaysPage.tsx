@@ -14,7 +14,8 @@ const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export default function HolidaysPage() {
   const { user, can } = usePermissions();
   const facilities = useFacilities();
-  const [facility, setFacility] = useState(user?.facility_id ?? 'fac_main');
+  const [chosen, setFacility] = useState(user?.facility_id ?? '');
+  const facility = chosen || facilities.data?.[0]?.id || '';
   const [year, setYear] = useState(dayjs().year());
   const q = useHolidays(facility, year);
   const del = useDeleteHoliday();
@@ -69,7 +70,7 @@ export default function HolidaysPage() {
       <LeaveTabs />
       <FilterBar>
         <Select aria-label="Facility" value={facility} onChange={(e) => setFacility(e.target.value)} options={toOptions(facilities.data)} className="w-64" />
-        <Select aria-label="Year" value={String(year)} onChange={(e) => setYear(Number(e.target.value))} options={[2026, 2027, 2028].map((y) => ({ value: String(y), label: String(y) }))} className="w-28" />
+        <Select aria-label="Year" value={String(year)} onChange={(e) => setYear(Number(e.target.value))} options={[-1, 0, 1, 2].map((n) => dayjs().year() + n).map((y) => ({ value: String(y), label: String(y) }))} className="w-28" />
         <div className="ml-auto flex gap-2">
           <Button variant="outline" icon={<Download className="h-4 w-4" />} disabled={!q.data?.length} onClick={exportCsv}>
             Export

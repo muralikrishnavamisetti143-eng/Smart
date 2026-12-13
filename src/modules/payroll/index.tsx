@@ -1,11 +1,12 @@
 import { lazy } from 'react';
-import { BarChart3, Calculator, FileText, HandCoins, Landmark, LayoutDashboard, PlayCircle, Plane, Receipt, Scale, SlidersHorizontal } from 'lucide-react';
+import { Banknote, BarChart3, Calculator, FileText, HandCoins, Landmark, LayoutDashboard, PlayCircle, Plane, Receipt, Scale, SlidersHorizontal } from 'lucide-react';
 import type { AppModule } from '../types';
 
 const PayrollDashboard = lazy(() => import('./pages/PayrollDashboard'));
 const RunsList = lazy(() => import('./pages/RunsList'));
 const RunDetail = lazy(() => import('./pages/RunDetail'));
 const SalarySetup = lazy(() => import('./pages/SalarySetup'));
+const CompensationPage = lazy(() => import('./pages/CompensationPage'));
 const EmployeeSalaryPage = lazy(() => import('./pages/EmployeeSalaryPage'));
 const StatutoryPage = lazy(() => import('./pages/StatutoryPage'));
 const LoansPage = lazy(() => import('./pages/LoansPage'));
@@ -36,6 +37,7 @@ export const payrollModule: AppModule = {
       items: [
         { label: 'Payroll', path: '/payroll', icon: LayoutDashboard, permission: 'payroll.view', matchPrefix: false },
         { label: 'Runs', path: '/payroll/runs', icon: PlayCircle, permission: 'payroll.view' },
+        { label: 'Compensation', path: '/payroll/compensation', icon: Banknote, permission: 'payroll.structure.manage' },
         { label: 'Salary Setup', path: '/payroll/salary-setup', icon: SlidersHorizontal, permission: SETUP },
         { label: 'Statutory', path: '/payroll/statutory', icon: Scale, permission: ['payroll.view', 'payroll.statutory.manage'] },
         { label: 'Loans', path: '/payroll/loans', icon: HandCoins, permission: ['payroll.loans.manage', 'payroll.approve', 'payroll.fnf'] },
@@ -65,6 +67,7 @@ export const payrollModule: AppModule = {
     { path: '/payroll/salary-setup', element: <SalarySetup />, permission: SETUP },
     { path: '/payroll/components', element: <SalarySetup initialTab="components" />, permission: SETUP },
     { path: '/payroll/structures', element: <SalarySetup initialTab="structures" />, permission: SETUP },
+    { path: '/payroll/compensation', element: <CompensationPage />, permission: 'payroll.structure.manage' },
     { path: '/payroll/employees/:id/salary', element: <EmployeeSalaryPage />, permission: ['payroll.structure.manage', ...RUN_PERMS] },
     { path: '/payroll/statutory', element: <StatutoryPage />, permission: ['payroll.view', 'payroll.statutory.manage'] },
     { path: '/payroll/loans', element: <LoansPage />, permission: ['payroll.loans.manage', 'payroll.approve', 'payroll.fnf'] },

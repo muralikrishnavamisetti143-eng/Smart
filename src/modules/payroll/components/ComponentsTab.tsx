@@ -157,7 +157,11 @@ function ComponentDrawer({ component, all, onClose, readOnly }: { component: Sal
   }, [JSON.stringify(d), sampleCtc, sampleStructure, locked]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const submit = () => {
-    setErrors({});
+    const missing: Record<string, string> = {};
+    if (!d.name?.trim()) missing.name = 'Required';
+    if (!component && !/^[A-Z][A-Z0-9_]{1,30}$/.test(d.code ?? '')) missing.code = 'Use capital letters, numbers and _ (2 to 31 characters)';
+    setErrors(missing);
+    if (Object.keys(missing).length) return;
     save.mutate(d, {
       onSuccess: onClose,
       onError: (e) => {

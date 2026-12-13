@@ -1,4 +1,4 @@
-﻿import { useQuery, keepPreviousData } from '@tanstack/react-query';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { http } from '@/lib/http';
 import { useApiMutation } from '@/lib/query';
 import { viaBackend } from '@/lib/backend';
@@ -56,7 +56,7 @@ const clean = (p: Params) => Object.fromEntries(Object.entries(p).filter(([, v])
 const ALL = { page_size: 200 };
 const MP = { headers: { 'Content-Type': 'multipart/form-data' } };
 
-/** Query-key roots (invalidate broadly after writes â€” compliance status is derived everywhere). */
+/** Query-key roots (invalidate broadly after writes — compliance status is derived everywhere). */
 export const ck = {
   all: ['compliance'] as const,
   employee: (id: string) => ['compliance', 'employee', id] as const,
@@ -178,7 +178,7 @@ export const useUploadDocument = (employeeId?: string) =>
           return docDetail(data.id);
         },
       ),
-    { success: 'Document uploaded â€” pending verification', invalidate: [ck.all] },
+    { success: 'Document uploaded — pending verification', invalidate: [ck.all] },
   );
 
 export const useAddVersion = (docId: string) =>
@@ -299,7 +299,7 @@ export const useRenewCredential = () =>
         async () => (await http.post<Credential>(`${B}/credentials/${v.id}/renew`, v)).data,
         async () => fromBeCredential((await http.post<Be>(`${B}/credentials/${v.id}/renew`, formData({ number: v.number, issue_date: v.issue_date, expiry_date: v.expiry_date, file: v.file }), MP)).data),
       ),
-    { success: 'Renewal submitted â€” it will apply once re-verified', invalidate: [ck.all] },
+    { success: 'Renewal submitted — it will apply once re-verified', invalidate: [ck.all] },
   );
 
 export interface VerifyCredentialInput {
@@ -369,7 +369,7 @@ export const useSaveRequirement = () =>
           return (await (v.id ? http.patch(`${B}/requirements/${v.id}`, common) : http.post(`${B}/requirements`, { ...common, kind: toBeRequirementKind(v.kind), type_key: v.type_key }))).data;
         },
       ),
-    { success: 'Requirement saved â€” compliance re-evaluated', invalidate: [ck.all] },
+    { success: 'Requirement saved — compliance re-evaluated', invalidate: [ck.all] },
   );
 export const useDeleteRequirement = () => useApiMutation(async (id: string) => (await http.delete(`${B}/requirements/${id}`)).data, { success: 'Requirement removed', invalidate: [ck.all] });
 
@@ -399,7 +399,7 @@ export const useRevokeOverride = () =>
         async () => (await http.post<FitnessBlock>(`${B}/fitness-blocks/${id}/revoke-override`)).data,
         async () => fromBeBlock((await http.post<Be>(`${B}/fitness-blocks/${id}/revoke-override`, {})).data),
       ),
-    { success: 'Override revoked â€” block active again', invalidate: [ck.all] },
+    { success: 'Override revoked — block active again', invalidate: [ck.all] },
   );
 
 /* ---------- Signatures & campaigns ---------- */
@@ -461,7 +461,7 @@ export const useSignatureAction = () =>
           return fromBeSignature(data);
         },
       ),
-    { invalidate: [ck.all], success: (d) => (d.state === 'completed' ? 'Completed â€” evidence sealed' : d.state === 'declined' ? 'Declined' : 'Updated') },
+    { invalidate: [ck.all], success: (d) => (d.state === 'completed' ? 'Completed — evidence sealed' : d.state === 'declined' ? 'Declined' : 'Updated') },
   );
 
 /** Records "Viewed" silently when a signer opens the document. */
@@ -521,7 +521,7 @@ export const useCompilePack = () =>
         async () => (await http.post<AuditPack>(`${B}/audit-packs`, v)).data,
         async () => fromBePack((await http.post<Be>(`${B}/audit-packs`, { name: v.name, standard: v.standard === 'Internal' ? 'CUSTOM' : v.standard, facility_id: v.facility_id, department_id: v.department_id, as_of: v.as_of, sections: toBeSections(v.scope) })).data),
       ),
-    { success: 'Compiling audit packâ€¦', invalidate: [ck.all] },
+    { success: 'Compiling audit pack…', invalidate: [ck.all] },
   );
 export async function exportPack(id: string) {
   await viaBackend(

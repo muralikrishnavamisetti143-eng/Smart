@@ -4,10 +4,21 @@ All 31 accounts use the password **`Demo@123`**. Sign in with the username (or t
 Created by `Backend: python -m app.seed_demo`. The backend allows 10 sign-in attempts per minute per client.
 CGH = City General Hospital · NWC = Northside Women & Child Centre · WFC = Whitefield Clinic.
 
+## SaaS logins
+| Username | Level | Company | What to look at |
+|---|---|---|---|
+| superadmin | Super Admin | all | Companies, plans, payments, requests |
+| admin | Company Admin | City Care Hospitals (Enterprise) | Every module, Company Settings, Access Rules |
+| sunriseadmin | Company Admin | Sunrise Clinic (Starter) | Only the modules in the plan |
+| sunrisehr | HR Manager | Sunrise Clinic | HR inside a small plan |
+| sunrisestaff, sunriseramesh | Employee | Sunrise Clinic | No reports, cannot raise tickets (set by the company) |
+
+The 31 accounts below belong to City Care Hospitals.
+
 ## Role logins (one per role)
 | Username | Name | Code | Role | Designation | Department | Facility |
 |---|---|---|---|---|---|---|
-| admin | Sanjay Gupta | CGH-0007 | Super Admin | IT Manager | Information Technology | CGH |
+| admin | Sanjay Gupta | CGH-0007 | Company Admin | IT Manager | Information Technology | CGH |
 | hr | Ananya Rao | CGH-0001 | HR Manager | HR Manager | Human Resources | CGH |
 | hrexec | Kavya Sharma | CGH-0010 | HR Executive | HR Executive | Human Resources | CGH |
 | payroll | Rahul Kapoor | CGH-0006 | Payroll Officer (maker) | Payroll Officer | Finance & Payroll | CGH |

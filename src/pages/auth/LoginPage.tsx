@@ -3,8 +3,8 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Eye, EyeOff, ShieldCheck } from 'lucide-react';
-import { apiErrorMessage } from '@/lib/http';
+import { Eye, EyeOff, PlayCircle, ShieldCheck } from 'lucide-react';
+import { apiErrorCode, apiErrorMessage, takeEndedReason } from '@/lib/http';
 import { useAuth } from '@/auth/store';
 import * as authApi from '@/auth/api';
 import type { LoginResult } from '@/auth/api';
@@ -19,7 +19,8 @@ const schema = z.object({
 type Form = z.infer<typeof schema>;
 
 const DEMO = [
-  ['admin', 'Super Admin'],
+  ['superadmin', 'Super Admin (platform)'],
+  ['admin', 'Company Admin'],
   ['hr', 'HR Manager'],
   ['hrexec', 'HR Executive'],
   ['payroll', 'Payroll Officer'],
@@ -29,14 +30,19 @@ const DEMO = [
   ['nurse', 'Nurse'],
   ['tech', 'Technician'],
   ['staff', 'General Employee'],
-];
+  ['sunriseadmin', 'Sunrise Clinic: Admin'],
+  ['sunrisehr', 'Sunrise Clinic: HR'],
+  ['sunrisestaff', 'Sunrise Clinic: Employee'],
+].filter(([u]) => !env.useMockApi || !/^(superadmin|sunrise)/.test(u!));
 
 export function LoginPage() {
   const token = useAuth((s) => s.accessToken);
   const setSession = useAuth((s) => s.setSession);
   const navigate = useNavigate();
   const location = useLocation();
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(takeEndedReason);
+  const [companies, setCompanies] = useState<{ code: string; name: string }[]>([]);
+  const [pending, setPending] = useState<Form | null>(null);
   const [showPw, setShowPw] = useState(false);
   const [mfa, setMfa] = useState<{ token: string; dest?: string } | null>(null);
   const [otp, setOtp] = useState('');
@@ -53,13 +59,17 @@ export function LoginPage() {
     navigate(from && from !== '/login' ? from : '/', { replace: true });
   };
 
-  const onSubmit = async (values: Form) => {
+  const signIn = async (values: Form, companyCode?: string) => {
     setError(null);
     setBusy(true);
     try {
-      finish(await authApi.login(values.username, values.password));
+      finish(await authApi.login(values.username, values.password, companyCode));
     } catch (e) {
-      setError(apiErrorMessage(e));
+      if (apiErrorCode(e) === 'COMPANY_REQUIRED') {
+        // The same login and password exist in several companies.
+        setCompanies((e as { response: { data: { error: { details: { companies: { code: string; name: string }[] } } } } }).response.data.error.details.companies);
+        setPending(values);
+      } else setError(apiErrorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -100,11 +110,29 @@ export function LoginPage() {
           </button>
           {env.useMockApi && <p className="text-center text-xs text-ink-muted">Demo code: 123456</p>}
         </div>
+      ) : pending ? (
+        <div className="space-y-5">
+          <div>
+            <h1 className="text-xl font-semibold">Choose your company</h1>
+            <p className="mt-1 text-sm text-ink-muted">This login works in more than one company.</p>
+          </div>
+          {error && <Alert tone="red">{error}</Alert>}
+          <div className="space-y-2">
+            {companies.map((c) => (
+              <Button key={c.code} variant="outline" size="lg" className="w-full justify-between" disabled={busy} onClick={() => signIn(pending, c.code)}>
+                {c.name} <span className="text-xs text-ink-muted">{c.code}</span>
+              </Button>
+            ))}
+          </div>
+          <button className="w-full text-center text-sm text-ink-muted hover:text-ink" onClick={() => setPending(null)}>
+            Back to sign in
+          </button>
+        </div>
       ) : (
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-5" noValidate>
+        <form onSubmit={handleSubmit((v) => signIn(v))} className="space-y-5" noValidate>
           <div>
             <h1 className="text-xl font-semibold">Sign in</h1>
-            <p className="mt-1 text-sm text-ink-muted">Use your hospital account. You'll land on the dashboard for your role.</p>
+            <p className="mt-1 text-sm text-ink-muted">Use the login your company gave you. You'll land on the dashboard for your role.</p>
           </div>
           {error && <Alert tone="red">{error}</Alert>}
           <Field label="Username or email" required error={formState.errors.username?.message} htmlFor="username">
@@ -131,8 +159,16 @@ export function LoginPage() {
             <span className="absolute inset-x-0 top-1/2 h-px bg-slate-200" />
           </div>
           <Button variant="outline" className="w-full" size="lg" onClick={() => setError('Single sign-on is not configured for this environment.')}>
-            Sign in with hospital SSO
+            Sign in with company SSO
           </Button>
+
+          <Link to="/guide" className="flex items-center gap-3 rounded-lg bg-brand-50 px-3 py-2.5 text-brand-700 hover:bg-brand-100">
+            <PlayCircle className="h-6 w-6 shrink-0" aria-hidden />
+            <span>
+              <span className="block text-sm font-semibold">Watch how to use</span>
+              <span className="block text-xs text-ink-soft">Guide videos for new users and for every role</span>
+            </span>
+          </Link>
 
           {env.showDemoLogins && (
             <div className="rounded-lg border border-dashed border-slate-300 p-3">

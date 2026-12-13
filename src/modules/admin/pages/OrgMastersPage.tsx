@@ -25,7 +25,7 @@ import {
 import { toOptions, useDepartments, useDesignations, useFacilities, useGrades, type Department, type Designation, type Grade } from '@/api/lookups';
 import { apiErrorCode, apiErrorMessage } from '@/lib/http';
 import { titleCase } from '@/lib/utils';
-import { fieldErrorsOf, K, orgApi, useAdminMutation } from '../api';
+import { fieldErrorsOf, K, orgApi, useAdminMutation, useRoles } from '../api';
 import { AdminCrumbs, ConflictBanner, ImpactConfirm } from '../components/common';
 import { EmployeePicker, useEmployeeNames } from '../components/EmployeePicker';
 
@@ -271,11 +271,13 @@ const desSchema = z.object({
   code: z.string().trim().max(12).regex(/^[A-Z0-9-]*$/, 'Upper-case letters, digits or -').optional(),
   clinical: z.boolean(),
   cadre: z.string().min(1, 'Required'),
+  default_role_code: z.string().optional(),
 });
 type DesForm = z.infer<typeof desSchema>;
 
 function DesignationsTab() {
   const { data, isLoading, error, refetch } = useDesignations();
+  const roles = useRoles();
   const [q, setQ] = useState('');
   const [cadre, setCadre] = useState('');
   const [edit, setEdit] = useState<Designation | 'new' | null>(null);
@@ -290,6 +292,7 @@ function DesignationsTab() {
     { key: 'name', header: 'Designation', cell: (d) => <span className="font-medium text-ink">{d.name}</span> },
     { key: 'code', header: 'Code', cell: (d) => d.code ?? '—' },
     { key: 'cadre', header: 'Cadre', cell: (d) => titleCase(d.cadre) },
+    { key: 'role', header: 'Default role', cell: (d) => roles.data?.find((r) => r.code === d.default_role_code)?.name ?? (d.default_role_code ? titleCase(d.default_role_code) : 'General Employee') },
     { key: 'clinical', header: 'Category', cell: (d) => <Badge tone={d.clinical ? 'teal' : 'gray'}>{d.clinical ? 'Clinical' : 'Non-clinical'}</Badge> },
     { key: 'status', header: 'Status', cell: (d) => <StatusBadge status={d.status ?? 'active'} /> },
     {
@@ -327,13 +330,14 @@ function DesignationsTab() {
 }
 
 function DesignationModal({ des, onClose }: { des: Designation | null; onClose: () => void }) {
+  const roles = useRoles();
   const [err, setErr] = useState<unknown>(null);
   const {
     register,
     handleSubmit,
     setError,
     formState: { errors },
-  } = useForm<DesForm>({ resolver: zodResolver(desSchema), defaultValues: { name: des?.name ?? '', code: des?.code ?? '', clinical: des?.clinical ?? false, cadre: des?.cadre ?? 'admin' } });
+  } = useForm<DesForm>({ resolver: zodResolver(desSchema), defaultValues: { name: des?.name ?? '', code: des?.code ?? '', clinical: des?.clinical ?? false, cadre: des?.cadre ?? 'admin', default_role_code: des?.default_role_code ?? '' } });
   const save = useAdminMutation((v: DesForm) => (des ? orgApi.updateDesignation(des.id, { ...v, version: (des as any).version }) : orgApi.createDesignation({ ...v, status: 'active' })), {
     invalidate: [K.org],
     success: des ? 'Designation updated' : 'Designation created — available across modules immediately',
@@ -372,6 +376,11 @@ function DesignationModal({ des, onClose }: { des: Designation | null; onClose: 
         <Field label="Cadre" required>
           <Select {...register('cadre')} options={CADRES} />
         </Field>
+        {roles.data && (
+          <Field label="Default role" className="sm:col-span-2" hint="Given automatically when a new employee with this job title is activated. Everyone also gets General Employee.">
+            <Select {...register('default_role_code')} placeholder="General Employee only" options={roles.data.filter((r) => r.code && (r.active || r.code === des?.default_role_code) && r.code !== 'employee' && r.code !== 'super_admin').map((r) => ({ value: r.code!, label: r.name }))} />
+          </Field>
+        )}
         <div className="sm:col-span-2">
           <Checkbox {...register('clinical')} label="Clinical designation (requires professional credentials)" />
         </div>

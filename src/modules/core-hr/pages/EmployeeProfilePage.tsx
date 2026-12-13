@@ -1,3 +1,5 @@
+import { pathAvailable } from '@/auth/modules';
+import { useAuth } from '@/auth/store';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ChevronDown, Pencil } from 'lucide-react';
@@ -94,7 +96,7 @@ export function EmployeeProfilePage() {
           { key: 'personal', label: 'Personal' },
           { key: 'employment', label: 'Employment' },
           { key: 'documents', label: 'Documents' },
-          { key: 'credentials', label: 'Credentials', hidden: e.staff_category !== 'clinical' },
+          { key: 'credentials', label: 'Credentials', hidden: e.staff_category !== 'clinical' || !pathAvailable('/compliance', useAuth.getState().user?.modules) },
           { key: 'history', label: 'History' },
         ]}
       />

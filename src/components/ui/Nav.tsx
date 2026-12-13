@@ -83,7 +83,7 @@ export function SearchInput({ value, onChange, placeholder = 'Search…', classN
 }
 
 export function FilterBar({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn('mb-4 flex flex-wrap items-center gap-2 [&>*]:min-w-[150px]', className)}>{children}</div>;
+  return <div className={cn('filter-bar mb-4 flex flex-wrap items-center gap-2 [&>*]:min-w-[150px]', className)}>{children}</div>;
 }
 
 /** File picker with allow-list + size validation (mirrors backend rules; backend re-validates). */

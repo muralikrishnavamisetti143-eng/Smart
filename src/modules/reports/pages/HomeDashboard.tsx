@@ -29,10 +29,13 @@ import {
   Wallet,
 } from 'lucide-react';
 import { Alert, Badge, Button, Card, Checkbox, EmptyState, ErrorState, FilterBar, Modal, PageHeader, ProgressBar, Select, Skeleton, StatusBadge } from '@/components/ui';
-import { usePermissions } from '@/auth/store';
+import { useAuth, usePermissions } from '@/auth/store';
+import { pathAvailable } from '@/auth/modules';
+import { TodayInCompany } from '@/modules/company/components/TodayInCompany';
+import { env } from '@/config/env';
 import type { RoleCode } from '@/auth/rbac';
 import { toOptions, useDepartments, useFacilities } from '@/api/lookups';
-import { apiErrorMessage } from '@/lib/http';
+import { apiErrorCode, apiErrorMessage } from '@/lib/http';
 import { cn, formatDate, formatDateTime, formatMoney, formatTime } from '@/lib/utils';
 import { BirthdaysWidget } from '@/modules/ess/components/BirthdaysWidget';
 import { QuickActions } from '@/modules/ess/components/QuickActions';
@@ -73,6 +76,22 @@ const ROLE_DASH: Record<RoleCode, DashboardId> = {
   auditor: 'leadership',
 };
 
+/** Widget → subscription module, so tiles of unavailable modules are not requested. */
+const WIDGET_MODULE: [RegExp, string][] = [
+  [/reimbursements/, 'expenses'],
+  [/payroll|payslip|variance|statutory|chart_cost_by_dept|overtime_(cost|trend)|ot_budget/, 'payroll'],
+  [/compliance|cred/, 'compliance'],
+  [/leave(?!rs)/, 'leave'],
+  [/recruitment/, 'recruitment'],
+  [/coverage|next_shifts/, 'roster'],
+  [/overtime|ot_budget|absent|present|live_status|card_today/, 'attendance'],
+];
+const widgetAvailable = (wid: string, modules?: string[]) => {
+  const m = WIDGET_MODULE.find(([rx]) => rx.test(wid))?.[1];
+  return !m || !modules || modules.includes(m);
+};
+const linkTo = (path?: string) => (path && pathAvailable(path.split('?')[0]!, useAuth.getState().user?.modules) ? path : undefined);
+
 const PERIODS: { value: Period; label: string }[] = [
   { value: 'this_month', label: 'This month' },
   { value: 'last_month', label: 'Last month' },
@@ -97,7 +116,7 @@ function Kpi(props: { dash: DashboardId; wid: string; f: DashboardFilters; title
   const q = useWidget<KpiData>(props.dash, props.wid, props.f);
   return (
     <WidgetBoundary title={props.title}>
-      <KpiTile title={props.title} q={q} icon={props.icon} tone={props.tone} to={props.to} />
+      <KpiTile title={props.title} q={q} icon={props.icon} tone={props.tone} to={linkTo(props.to)} />
     </WidgetBoundary>
   );
 }
@@ -106,7 +125,7 @@ function Chart(props: { dash: DashboardId; wid: string; f: DashboardFilters; tit
   const q = useWidget<SeriesData>(props.dash, props.wid, props.f);
   return (
     <WidgetBoundary title={props.title}>
-      <WidgetFrame title={props.title} q={q} link={props.link} className={props.className}>
+      <WidgetFrame title={props.title} q={q} link={linkTo(props.link)} className={props.className}>
         {(d) => <SeriesChart data={d} kind={props.kind} title={props.title} />}
       </WidgetFrame>
     </WidgetBoundary>
@@ -117,7 +136,7 @@ function Table(props: { dash: DashboardId; wid: string; f: DashboardFilters; tit
   const q = useWidget<TableData>(props.dash, props.wid, props.f);
   return (
     <WidgetBoundary title={props.title}>
-      <WidgetFrame title={props.title} q={q} link={q.data?.data.link} className={props.className} height="h-40">
+      <WidgetFrame title={props.title} q={q} link={linkTo(q.data?.data.link)} className={props.className} height="h-40">
         {(d) => <MiniTable data={d} />}
       </WidgetFrame>
     </WidgetBoundary>
@@ -138,7 +157,7 @@ function LeadershipDashboard({ id, f, show }: DashProps) {
         {show('kpi_absenteeism') && <Kpi dash={id} wid="kpi_absenteeism" f={f} title="Absenteeism" icon={UserX} tone="red" to="/reports/att_absenteeism" />}
         {show('kpi_compliance') && <Kpi dash={id} wid="kpi_compliance" f={f} title="Compliance" icon={ShieldCheck} tone="green" to="/compliance" />}
       </Grid>
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {show('chart_headcount_trend') && <Chart dash={id} wid="chart_headcount_trend" f={f} title="Headcount trend (12 months)" kind="line" link="/reports/wf_headcount" />}
         {show('chart_payroll_by_dept') && <Chart dash={id} wid="chart_payroll_by_dept" f={f} title="Payroll cost by department (this month)" kind="stacked" link="/reports/pay_cost_by_dept" />}
         {show('chart_overtime_trend') && <Chart dash={id} wid="chart_overtime_trend" f={f} title="Overtime cost trend" kind="line" link="/reports/att_overtime" />}
@@ -159,7 +178,7 @@ function HrDashboard({ id, f, show }: DashProps) {
         {show('kpi_pending_approvals') && <Kpi dash={id} wid="kpi_pending_approvals" f={f} title="Pending approvals" icon={ClipboardList} to="/approvals" />}
         {show('kpi_cred_expiring') && <Kpi dash={id} wid="kpi_cred_expiring" f={f} title="Credentials expiring (30d)" icon={FileWarning} tone="red" to="/compliance/credentials?expiring_within=30" />}
       </Grid>
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {show('chart_joiners_leavers') && <Chart dash={id} wid="chart_joiners_leavers" f={f} title="Joiners vs leavers" kind="bar" link="/reports/wf_joiners_leavers" />}
         {show('chart_leave_trend') && <Chart dash={id} wid="chart_leave_trend" f={f} title="Leave applications by type" kind="line" link="/reports/lv_availed" />}
         {show('chart_recruitment_pipeline') && <Chart dash={id} wid="chart_recruitment_pipeline" f={f} title="Recruitment pipeline" kind="hbar" link="/recruitment" />}
@@ -171,15 +190,16 @@ function HrDashboard({ id, f, show }: DashProps) {
 }
 
 function PayrollDashboard({ id, f, show }: DashProps) {
+  const { can } = usePermissions();
   return (
     <div className="space-y-6">
       <Grid>
         {show('kpi_payroll_cost') && <Kpi dash={id} wid="kpi_payroll_cost" f={f} title="Payroll cost (this cycle)" icon={Wallet} to="/reports/pay_cost_by_dept" />}
         {show('kpi_variance') && <Kpi dash={id} wid="kpi_variance" f={f} title="Variance vs last cycle" icon={TrendingUp} tone="amber" to="/reports/pay_variance" />}
         {show('kpi_statutory') && <Kpi dash={id} wid="kpi_statutory" f={f} title="Statutory liabilities" icon={Landmark} tone="purple" to="/reports?category=statutory" />}
-        {show('kpi_reimbursements') && <Kpi dash={id} wid="kpi_reimbursements" f={f} title="Pending reimbursements" icon={Receipt} tone="gray" />}
+        {show('kpi_reimbursements') && can(['reimbursement.review', 'reimbursement.pay']) && <Kpi dash={id} wid="kpi_reimbursements" f={f} title="Pending reimbursements" icon={Receipt} tone="gray" />}
       </Grid>
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {show('chart_payroll_trend') && <Chart dash={id} wid="chart_payroll_trend" f={f} title="Gross payroll trend" kind="line" link="/reports/pay_variance" />}
         {show('chart_statutory') && <Chart dash={id} wid="chart_statutory" f={f} title="Statutory liabilities (this cycle)" kind="bar" link="/reports?category=statutory" />}
         {show('chart_cost_by_dept') && <Chart dash={id} wid="chart_cost_by_dept" f={f} title="Cost by department" kind="stacked" link="/reports/pay_cost_by_dept" />}
@@ -198,7 +218,7 @@ function DepartmentDashboard({ id, f, show }: DashProps) {
         {show('kpi_on_leave') && <Kpi dash={id} wid="kpi_on_leave" f={f} title="On leave today" icon={CalendarClock} tone="purple" to="/leave" />}
         {show('kpi_coverage') && <Kpi dash={id} wid="kpi_coverage" f={f} title="Coverage vs required" icon={Gauge} to="/roster" />}
       </Grid>
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {show('chart_coverage') && <Chart dash={id} wid="chart_coverage" f={f} title="Coverage by shift (today)" kind="bar" link="/reports/ros_coverage_gaps" />}
         {show('chart_dept_overtime') && <Chart dash={id} wid="chart_dept_overtime" f={f} title="Team overtime hours" kind="line" link="/reports/att_overtime" />}
         {show('table_live_status') && <Table dash={id} wid="table_live_status" f={f} title="Live team status" />}
@@ -224,7 +244,7 @@ function CardShell<T>({ title, q, icon: Icon, link, linkLabel, children }: { tit
             </Link>
           )}
         </div>
-        <div className="flex-1">{q.isLoading ? <Skeleton className="h-24 w-full" /> : q.error ? <ErrorState message={apiErrorMessage(q.error)} onRetry={() => q.refetch()} /> : q.data ? children(q.data.data) : null}</div>
+        <div className="flex-1">{q.isLoading ? <Skeleton className="h-24 w-full" /> : apiErrorCode(q.error) === 'NOT_FOUND' ? <EmptyState title="Nothing here yet" description={apiErrorMessage(q.error)} /> : q.error ? <ErrorState message={apiErrorMessage(q.error)} onRetry={() => q.refetch()} /> : q.data ? children(q.data.data) : null}</div>
       </Card>
     </WidgetBoundary>
   );
@@ -240,7 +260,7 @@ function EmployeeDashboard({ id, f, show }: DashProps) {
   const punchLabel: Record<TodayShiftData['punch']['status'], string> = { not_yet_in: 'Not yet punched in', checked_in: 'Checked in', checked_out: 'Checked out', on_leave: 'On leave today', weekly_off: 'Weekly off' };
   return (
     <div className="space-y-6">
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         {show('card_today') && (
           <div className="lg:col-span-2">
             <CardShell title="Today" q={today} icon={AlarmClock} link="/me/attendance" linkLabel="My attendance">
@@ -296,7 +316,7 @@ function EmployeeDashboard({ id, f, show }: DashProps) {
           </CardShell>
         )}
       </div>
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
         {show('card_leave_balance') && (
           <CardShell title="Leave balance" q={leave} icon={CalendarCheck2} link="/me/leave" linkLabel="Apply leave">
             {(d) => (
@@ -428,7 +448,7 @@ function CustomizeModal({ def, open, onClose }: { def: DashboardDef; open: boole
           </label>
         )}
         <ul className="space-y-2">
-          {def.widgets.map((w) => (
+          {def.widgets.filter((w) => widgetAvailable(w.id, useAuth.getState().user?.modules)).map((w) => (
             <li key={w.id} className="flex items-center justify-between">
               <Checkbox
                 label={w.title}
@@ -485,7 +505,7 @@ export function HomeDashboardPage() {
 
   const refreshAll = () => qc.invalidateQueries({ queryKey: ['reporting', 'widget', id] });
   const first = user?.name.split(' ')[0] ?? '';
-  const show = (wid: string) => !def.data?.hidden.includes(wid);
+  const show = (wid: string) => !def.data?.hidden.includes(wid) && widgetAvailable(wid, user?.modules);
   const deptName = departments.data?.find((d) => d.id === filters.department)?.name;
   const facName = facilities.data?.find((x) => x.id === filters.facility)?.name;
 
@@ -510,6 +530,7 @@ export function HomeDashboardPage() {
           </>
         }
       />
+      {!env.useMockApi && <TodayInCompany className="mb-6" />}
       {id && id !== 'employee' && (
         <FilterBar className="items-center">
           <Select aria-label="Period" value={filters.period} onChange={(e) => setPeriod(e.target.value as Period)} options={PERIODS} />
@@ -533,7 +554,7 @@ export function HomeDashboardPage() {
         </div>
       )}
       {!id || def.isLoading ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {Array.from({ length: 8 }).map((_, i) => (
             <Skeleton key={i} className={i < 4 ? 'h-24' : 'h-64'} />
           ))}

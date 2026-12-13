@@ -167,8 +167,8 @@ function RunsDrawer({ schedule, onClose }: { schedule: Schedule | null; onClose:
                 </div>
               </div>
               <ul className="mt-2 divide-y divide-slate-100 text-xs">
-                {r.deliveries.map((d) => (
-                  <li key={d.recipient} className="flex items-center justify-between gap-2 py-1.5">
+                {r.deliveries.map((d, i) => (
+                  <li key={`${i}-${d.recipient}`} className="flex items-center justify-between gap-2 py-1.5">
                     <span className="truncate">{d.recipient}</span>
                     <span className="flex items-center gap-2">
                       {d.error && <span className="text-red-700">{d.error}</span>}

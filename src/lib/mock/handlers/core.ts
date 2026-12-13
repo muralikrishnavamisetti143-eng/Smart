@@ -69,7 +69,7 @@ export function registerCoreHandlers() {
   mock.post('/auth/logout', () => ({ ok: true }));
   mock.post('/auth/forgot-password', () => ({ ok: true, message: 'If the account exists, a reset link has been sent.' }));
   mock.post('/auth/reset-password', ({ body }) => {
-    if (!body?.password || String(body.password).length < 8) throw new MockError(422, 'validation_error', 'Password must be at least 8 characters.');
+    if (String(body?.new_password ?? '').length < 8) throw new MockError(422, 'validation_error', 'Password must be at least 8 characters.');
     return { ok: true };
   });
 

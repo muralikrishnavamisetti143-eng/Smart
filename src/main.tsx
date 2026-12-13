@@ -6,6 +6,8 @@ import 'leaflet/dist/leaflet.css';
 import './index.css';
 import App from './App';
 import { useAuth } from './auth/store';
+import { rememberCompanyFromUrl } from './lib/http';
+import { applyBrand } from './lib/theme';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -21,6 +23,13 @@ const queryClient = new QueryClient({
 useAuth.subscribe((state, prev) => {
   if (state.user?.id !== prev.user?.id) queryClient.clear();
 });
+
+// Company colour, also when the session is restored after a reload.
+applyBrand(useAuth.getState().user?.company?.branding.color);
+useAuth.subscribe((s, prev) => {
+  if (s.user?.company?.branding.color !== prev.user?.company?.branding.color) applyBrand(s.user?.company?.branding.color);
+});
+rememberCompanyFromUrl();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

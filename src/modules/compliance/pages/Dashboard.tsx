@@ -4,6 +4,7 @@ import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveCo
 import { Ban, CalendarClock, ClipboardCheck, FileWarning, Hourglass, RefreshCw, ShieldCheck, ShieldQuestion, Users } from 'lucide-react';
 import { Button, Card, CardHeader, DataTable, EmptyState, ErrorState, FilterBar, PageHeader, Select, Skeleton, StatCard } from '@/components/ui';
 import { toOptions, useDepartments, useFacilities } from '@/api/lookups';
+import { usePermissions } from '@/auth/store';
 import { apiErrorMessage } from '@/lib/http';
 import { formatDateTime } from '@/lib/utils';
 import { useComplianceDashboard } from '../api';
@@ -19,6 +20,7 @@ export function ComplianceDashboardPage() {
   const departments = useDepartments(facility || undefined);
   const q = useComplianceDashboard({ facility, department });
   const nav = useNavigate();
+  const { can } = usePermissions();
   const d = q.data;
 
   const credPie = d
@@ -66,7 +68,7 @@ export function ComplianceDashboardPage() {
             <StatCard label="Expired — in grace" value={d.credentials.in_grace} hint="Flagged, not yet blocking" icon={CalendarClock} tone="purple" onClick={() => nav('/compliance/credentials?status=expired')} />
             <StatCard label="Fitness-to-work blocks" value={d.active_blocks} hint={`${d.credentials.restricted} restricted credential(s)`} icon={Ban} tone="red" onClick={() => nav('/compliance/fitness-blocks')} />
             <StatCard label="Pending verifications" value={d.pending_verifications} hint="Credentials & documents in the queue" icon={ShieldQuestion} tone="blue" onClick={() => nav('/compliance/verification-queue')} />
-            <StatCard label="Policy acknowledgement" value={pct(d.policy_ack.pct)} hint={`${d.policy_ack.acknowledged}/${d.policy_ack.targeted} across ${d.policy_ack.campaigns} active campaign(s)`} icon={ClipboardCheck} tone="green" onClick={() => nav('/compliance/signatures?tab=campaigns')} />
+            <StatCard label="Policy acknowledgement" value={pct(d.policy_ack.pct)} hint={`${d.policy_ack.acknowledged}/${d.policy_ack.targeted} across ${d.policy_ack.campaigns} active campaign(s)`} icon={ClipboardCheck} tone="green" onClick={can('compliance.esign') ? () => nav('/compliance/signatures?tab=campaigns') : undefined} />
             <StatCard label="Certificates expiring (90d)" value={d.certificates_expiring_90} hint="Organisation certificates (ISO, NABH, NOCs)" icon={FileWarning} tone="amber" onClick={() => nav('/compliance/iso?tab=certificates')} />
             <StatCard label="Open audit findings" value={d.open_findings} hint="Tracked to closure with evidence" icon={Users} tone="gray" onClick={() => nav('/compliance/iso?tab=findings')} />
           </div>

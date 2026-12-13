@@ -14,6 +14,8 @@ import { recruitmentModule } from './recruitment';
 import { performanceModule } from './performance';
 import { essModule } from './ess';
 import { complianceModule } from './compliance';
+import { companyModule } from './company';
+import { platformModule } from './platform';
 
 export const modules: AppModule[] = [
   reportsModule,
@@ -27,4 +29,6 @@ export const modules: AppModule[] = [
   performanceModule,
   complianceModule,
   adminModule,
+  companyModule,
+  platformModule,
 ];

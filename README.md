@@ -51,7 +51,7 @@ cd ..\Backend
 .\.venv\Scripts\python -m app.seed_demo                                 # once: demo hospital + logins (idempotent)
 ```
 Demo logins on the backend: admin, hr, hrexec, payroll, **finance** (Finance Approver — approves payroll runs),
-head, doctor, nurse, tech, staff — password `Demo@123`. Integration status: [docs/BACKEND_INTEGRATION_GAPS.md](docs/BACKEND_INTEGRATION_GAPS.md).
+head, doctor, nurse, tech, staff, plus superadmin (platform) and sunriseadmin / sunrisehr / sunrisestaff (second company) — password `Demo@123`. Integration status: [docs/BACKEND_INTEGRATION_GAPS.md](docs/BACKEND_INTEGRATION_GAPS.md).
 Set `VITE_USE_MOCK_API=true` to run without a backend (in-browser demo data). Restart `npm run dev` after changing `.env`.
 
 ## Connecting the FastAPI backend
@@ -60,6 +60,10 @@ Set `VITE_USE_MOCK_API=true` to run without a backend (in-browser demo data). Re
 3. Auth contract: `POST /auth/login` → `{ access_token, refresh_token, user }` (or `{ mfa_required, mfa_token }`),
    `POST /auth/refresh`, `POST /auth/mfa/verify`. The UI sends `Authorization: Bearer <token>` and `X-Active-Role`.
 4. Errors use the envelope `{ "error": { "code", "message", "field_errors" } }`; lists return `{ items, total, page, page_size }`.
+
+## Guide videos
+
+`/guide` (open without a login) plays the narrated how-to videos: from **Watch how to use** on the sign-in page, **Help** in the header, and a banner on the home page until it is closed. Files are in `public/videos/*.webm`; titles, chapter times and written steps are in `src/modules/guide/guide.json`. They were recorded with demo data only.
 
 ## Structure
 See [docs/CONVENTIONS.md](docs/CONVENTIONS.md) for the module contract, RBAC, data rules and mock backend.

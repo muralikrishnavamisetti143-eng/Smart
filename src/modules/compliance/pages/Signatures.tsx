@@ -289,7 +289,7 @@ function CampaignDrawer({ id, onClose }: { id: string | null; onClose: () => voi
       title={d?.title ?? 'Campaign'}
       footer={
         d?.status === 'active' ? (
-          <Can permission={['compliance.manage', 'documents.manage']}>
+          <Can permission="compliance.esign">
             <Button variant="outline" onClick={() => setClose(true)}>
               Close campaign
             </Button>
@@ -367,7 +367,7 @@ export function SignaturesPage() {
         title="E-sign & acknowledgements"
         subtitle="Draft → Sent → Viewed → Signed/Acknowledged → Completed, or Declined/Expired. Every transition is recorded; completed evidence is sealed."
         actions={
-          <Can permission={['compliance.manage', 'documents.manage']}>
+          <Can permission="compliance.esign">
             {tab === 'requests' ? (
               <Button icon={<Plus className="h-4 w-4" />} onClick={() => setNewReq(true)}>
                 New request
@@ -452,7 +452,7 @@ export function SignaturesPage() {
         title={current?.title ?? ''}
         footer={
           current?.state === 'draft' ? (
-            <Can permission={['compliance.manage', 'documents.manage']}>
+            <Can permission="compliance.esign">
               <Button icon={<Send className="h-4 w-4" />} loading={act.isPending} onClick={() => act.mutate({ id: current.id, action: 'send' })}>
                 Send
               </Button>

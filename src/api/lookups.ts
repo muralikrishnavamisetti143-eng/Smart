@@ -37,6 +37,8 @@ export interface Designation {
   name: string;
   clinical: boolean;
   cadre: string;
+  /** Role given automatically when an employee with this job title is activated. */
+  default_role_code?: string | null;
   status?: 'active' | 'inactive';
 }
 export interface Grade {
@@ -91,8 +93,10 @@ export const lookupApi = {
     viaBackend(
       async () => (await http.get<Paginated<EmployeeRef & { status: string }>>('/employees/options', { params: { page_size: 50, ...params } })).data.items,
       async () => {
+        // "active" is a group of states on the screens; the API filters by the states themselves.
+        const status = params.status === 'active' ? 'probation,confirmed,on_notice' : params.status ?? 'probation,confirmed,on_notice,pre_boarding';
         const { data } = await http.get<Paginated<BeEmployee>>('/employees', {
-          params: { page_size: 100, q: params.q, department_id: params.department_id, facility_id: params.facility_id, status: params.status ?? 'probation,confirmed,on_notice,pre_boarding' },
+          params: { page_size: 200, q: params.q, department_id: params.department_id, facility_id: params.facility_id, status },
         });
         return toEmployeeRefs(data.items);
       },

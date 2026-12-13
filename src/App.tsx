@@ -1,10 +1,11 @@
-import { Suspense } from 'react';
+import { lazy, Suspense } from 'react';
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom';
 import { modules } from '@/modules/registry';
 import { AppLayout } from '@/layouts/AppLayout';
-import { RequireAuth, RequirePermission } from '@/auth/guards';
+import { Can, RequireAuth, RequirePermission } from '@/auth/guards';
 import { LoginPage } from '@/pages/auth/LoginPage';
 import { ForgotPasswordPage } from '@/pages/auth/ForgotPasswordPage';
+import { ChangePasswordPage } from '@/pages/auth/ChangePasswordPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { Spinner } from '@/components/ui';
 
@@ -14,6 +15,8 @@ const Loading = () => (
   </div>
 );
 
+const GuidePage = lazy(() => import('@/modules/guide/GuidePage'));
+
 const appRoutes = modules.flatMap((m) => m.routes);
 const publicRoutes = modules.flatMap((m) => m.publicRoutes ?? []);
 const hasHome = appRoutes.some((r) => r.path === '/');
@@ -21,6 +24,8 @@ const hasHome = appRoutes.some((r) => r.path === '/');
 const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },
   { path: '/forgot-password', element: <ForgotPasswordPage /> },
+  { path: '/change-password', element: <ChangePasswordPage /> },
+  { path: '/guide', element: <Suspense fallback={<Loading />}><GuidePage /></Suspense> },
   ...publicRoutes.map((r) => ({ path: r.path, element: <Suspense fallback={<Loading />}>{r.element}</Suspense> })),
   {
     path: '/',
@@ -35,10 +40,11 @@ const router = createBrowserRouter([
         r.path === '/'
           ? {
               index: true as const,
+              // A company may block dashboards and reports for a role: those users land on Account Info instead of an error.
               element: (
-                <RequirePermission permission={r.permission}>
+                <Can permission={r.permission} fallback={<Navigate to="/account" replace />}>
                   <Suspense fallback={<Loading />}>{r.element}</Suspense>
-                </RequirePermission>
+                </Can>
               ),
             }
           : {

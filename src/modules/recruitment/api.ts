@@ -327,6 +327,9 @@ export const usePortalJobs = (params: Params) =>
     queryKey: ['portal', 'jobs', params],
     queryFn: () => viaBackend(() => get<PortalJobList>('/portal/jobs', { page_size: 50, ...params }), () => beRec.portalJobs({ page_size: 50, ...params }) as Promise<PortalJobList>),
   });
+/** Whose careers page this is (`?company=` or the default company). */
+export const usePortalCompany = () =>
+  useQuery({ queryKey: ['portal', 'company'], queryFn: () => viaBackend(async () => ({ name: 'City General Hospital' }), () => get<{ name: string }>('/company/public')), staleTime: Infinity, retry: false });
 export const usePortalJob = (slug?: string) =>
   useQuery({ queryKey: ['portal', 'job', slug], queryFn: () => viaBackend(() => get<PortalJob>(`/portal/jobs/${slug}`), () => beRec.portalJob(slug!)), enabled: !!slug, retry: false });
 /** The backend needs the resume file itself (multipart); the mock only takes its name/size. */

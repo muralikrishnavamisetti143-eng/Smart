@@ -1,4 +1,5 @@
 /** Typed API functions + React Query hooks for Company Administration. */
+import type { OneTimeLogin } from '@/components/OneTimeLoginModal';
 import { useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { http, apiErrorCode, apiErrorMessage } from '@/lib/http';
@@ -268,7 +269,7 @@ export const userApi = {
   assignRoles: (id: string, b: RoleAssignment) => viaBackend(() => put<AdminUser>(`/admin/users/${id}/roles`, b), () => beUsers.assignRoles(id, b)),
   setStatus: (id: string, b: { status: AdminUser['status']; reason?: string; version: number }) =>
     viaBackend(() => post<AdminUser>(`/admin/users/${id}/status`, b), () => beUsers.setStatus(id, b)),
-  resetPassword: (id: string) => viaBackend(() => post<{ ok: boolean; message: string }>(`/admin/users/${id}/reset-password`), () => beUsers.resetPassword(id)),
+  resetPassword: (id: string) => viaBackend(() => post<{ ok: boolean; message: string; login?: OneTimeLogin }>(`/admin/users/${id}/reset-password`), () => beUsers.resetPassword(id)),
   setMfa: (id: string, b: { enabled: boolean; version: number }) => viaBackend(() => post<AdminUser>(`/admin/users/${id}/mfa`, b), () => beUsers.setMfa(id, b)),
 };
 

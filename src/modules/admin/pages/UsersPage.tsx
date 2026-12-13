@@ -1,3 +1,4 @@
+import { OneTimeLoginModal, type OneTimeLogin } from '@/components/OneTimeLoginModal';
 import { useEffect, useMemo, useState } from 'react';
 import { KeyRound, Lock, LockOpen, Mail, Plus, ShieldCheck, ShieldOff, UserCog, UserPlus, Users, UserX } from 'lucide-react';
 import {
@@ -264,7 +265,8 @@ function UserDrawer({ user, roles, onClose }: { user: AdminUser; roles: AdminRol
     success: (u) => `Account ${u.status === 'active' ? 'active' : u.status}`,
     onSuccess: done,
   });
-  const reset = useAdminMutation(() => userApi.resetPassword(user.id), { invalidate: inv, success: (r) => r.message, onSuccess: done });
+  const reset = useAdminMutation(() => userApi.resetPassword(user.id), { invalidate: inv, success: (r) => r.message, onSuccess: (r) => (done(), setLogin(r.login ?? null)) });
+  const [login, setLogin] = useState<OneTimeLogin | null>(null);
   const mfa = useAdminMutation((enabled: boolean) => userApi.setMfa(user.id, { enabled, version: user.version }), {
     invalidate: inv,
     success: (u) => (u.mfa_enabled ? 'MFA enabled — enrolment required at next sign-in' : 'MFA disabled'),
@@ -298,6 +300,7 @@ function UserDrawer({ user, roles, onClose }: { user: AdminUser; roles: AdminRol
         </>
       }
     >
+      <OneTimeLoginModal login={login} title="New one-time password" onClose={() => setLogin(null)} />
       <div className="space-y-5">
         <ConflictBanner error={err} invalidate={inv} />
         {errCode && errCode !== 'VERSION_CONFLICT' && (

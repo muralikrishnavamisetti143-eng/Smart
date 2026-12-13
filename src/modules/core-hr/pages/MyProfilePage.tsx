@@ -1,3 +1,5 @@
+import { pathAvailable } from '@/auth/modules';
+import { useAuth } from '@/auth/store';
 import { useEffect, useState } from 'react';
 import { Pencil } from 'lucide-react';
 import { Alert, Button, Card, CardHeader, ErrorState, Field, FormGrid, Input, Modal, Select, Skeleton, StatusBadge, Tabs, Textarea } from '@/components/ui';
@@ -103,7 +105,7 @@ export function MyProfilePage() {
           { key: 'personal', label: 'Personal' },
           { key: 'employment', label: 'Employment' },
           { key: 'documents', label: 'Documents' },
-          { key: 'credentials', label: 'Credentials', hidden: e.staff_category !== 'clinical' },
+          { key: 'credentials', label: 'Credentials', hidden: e.staff_category !== 'clinical' || !pathAvailable('/compliance', useAuth.getState().user?.modules) },
           { key: 'requests', label: 'Change requests', count: requests.data?.length },
           { key: 'history', label: 'History' },
         ]}

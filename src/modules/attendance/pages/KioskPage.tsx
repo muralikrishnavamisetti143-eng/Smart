@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, CreditCard, Delete, KeyRound, LogIn, LogOut, QrCode, ScanLine, Wifi, WifiOff, XCircle } from 'lucide-react';
 import { env } from '@/config/env';
@@ -28,7 +28,7 @@ function readToken(): string | null {
 
 type Screen = { kind: 'identify' } | { kind: 'confirm'; who: KioskIdentity } | { kind: 'result'; ok: boolean; tone: 'green' | 'amber' | 'gray' | 'red'; title: string; message: string; who?: KioskIdentity; result?: KioskPunchResult };
 
-/** Public, full-screen kiosk (device-token auth; no user session). Identification by PIN / QR / card only â€” no biometrics. */
+/** Public, full-screen kiosk (device-token auth; no user session). Identification by PIN / QR / card only — no biometrics. */
 export default function KioskPage() {
   const [token, setToken] = useState<string | null>(() => readToken());
   if (!token) return <Pairing onPair={(t) => { try { localStorage.setItem(TOKEN_KEY, t); } catch { /* ignore */ } setToken(t); }} />;
@@ -55,7 +55,7 @@ function Pairing({ onPair }: { onPair: (t: string) => void }) {
           }}
         >
           <label htmlFor="kiosk-token" className="sr-only">Device token</label>
-          <input id="kiosk-token" value={value} onChange={(e) => setValue(e.target.value)} className="h-14 w-full rounded-xl border border-slate-700 bg-slate-900 px-4 font-mono text-lg text-white placeholder:text-slate-500 focus:border-sky-400 focus:outline-none" placeholder="dvt_â€¦" autoComplete="off" />
+          <input id="kiosk-token" value={value} onChange={(e) => setValue(e.target.value)} className="h-14 w-full rounded-xl border border-slate-700 bg-slate-900 px-4 font-mono text-lg text-white placeholder:text-slate-500 focus:border-sky-400 focus:outline-none" placeholder="dvt_…" autoComplete="off" />
           <button type="submit" disabled={!value.trim()} className="h-14 w-full rounded-xl bg-sky-500 text-lg font-semibold text-slate-950 disabled:opacity-40">
             Pair kiosk
           </button>
@@ -120,7 +120,7 @@ function KioskRuntime({ token, onUnpair }: { token: string; onUnpair: () => void
     return () => clearTimeout(t);
   }, [screen, session.data?.config.auto_reset_seconds]);
 
-  if (session.isLoading) return <Shell><p className="m-auto text-xl text-slate-300">Starting kioskâ€¦</p></Shell>;
+  if (session.isLoading) return <Shell><p className="m-auto text-xl text-slate-300">Starting kiosk…</p></Shell>;
   if (session.isError) {
     const code = apiErrorCode(session.error);
     return (
@@ -153,7 +153,7 @@ function KioskRuntime({ token, onUnpair }: { token: string; onUnpair: () => void
           aria-label="Kiosk name"
         >
           <p className="text-lg font-semibold">{s.org_name}</p>
-          <p className="text-sm text-slate-400">{s.device.facility_name} Â· {s.device.entry_point}</p>
+          <p className="text-sm text-slate-400">{s.device.facility_name} · {s.device.entry_point}</p>
         </button>
         <div className="text-right">
           <p className="text-3xl font-semibold tabular-nums">{dayjs(now).tz(env.timezone).format('hh:mm:ss A')}</p>
@@ -181,10 +181,10 @@ function KioskRuntime({ token, onUnpair }: { token: string; onUnpair: () => void
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 px-6 py-3 text-sm" role="status" aria-live="polite">
         <span className={cn('inline-flex items-center gap-2 font-medium', online ? 'text-emerald-400' : 'text-red-400')}>
           {online ? <Wifi className="h-4 w-4" aria-hidden /> : <WifiOff className="h-4 w-4" aria-hidden />}
-          {online ? 'Online' : 'Offline â€” use the mobile app'}
+          {online ? 'Online' : 'Offline — use the mobile app'}
         </span>
         <span className="text-slate-400">Pending sync: 0</span>
-        <span className="text-slate-400">Last sync: {lastSync ? formatTime(lastSync) : 'â€”'}</span>
+        <span className="text-slate-400">Last sync: {lastSync ? formatTime(lastSync) : '—'}</span>
         <span className="font-mono text-slate-500">{s.device.device_code}</span>
       </footer>
 
@@ -231,8 +231,8 @@ function Identify({ token, methods, online, onIdentified }: { token: string; met
 
   const press = (k: string) => {
     setError(null);
-    if (field === 'code') setCode((c) => (k === 'âŒ«' ? c.slice(0, -1) : (c + k).slice(0, 16)));
-    else setPin((p) => (k === 'âŒ«' ? p.slice(0, -1) : (p + k).slice(0, 6)));
+    if (field === 'code') setCode((c) => (k === '⌫' ? c.slice(0, -1) : (c + k).slice(0, 16)));
+    else setPin((p) => (k === '⌫' ? p.slice(0, -1) : (p + k).slice(0, 6)));
   };
 
   return (
@@ -251,7 +251,7 @@ function Identify({ token, methods, online, onIdentified }: { token: string; met
         </div>
       )}
 
-      {!online && <p className="mt-4 rounded-xl bg-red-950 p-3 text-center text-red-200">Kiosk is offline. Identification needs the server â€” please use the mobile app.</p>}
+      {!online && <p className="mt-4 rounded-xl bg-red-950 p-3 text-center text-red-200">Kiosk is offline. Identification needs the server — please use the mobile app.</p>}
 
       {method === 'pin' ? (
         <div className="mt-6">
@@ -262,7 +262,7 @@ function Identify({ token, methods, online, onIdentified }: { token: string; met
             </button>
             <button onClick={() => setField('pin')} className={cn('rounded-xl border-2 p-3 text-left', field === 'pin' ? 'border-sky-400' : 'border-slate-700')}>
               <span className="block text-xs uppercase tracking-wide text-slate-400">PIN</span>
-              <span className="block min-h-[32px] text-2xl tracking-[0.4em]">{'â€¢'.repeat(pin.length) || <span className="text-slate-600">â€¢â€¢â€¢â€¢</span>}</span>
+              <span className="block min-h-[32px] text-2xl tracking-[0.4em]">{'•'.repeat(pin.length) || <span className="text-slate-600">••••</span>}</span>
             </button>
           </div>
           {field === 'code' && (
@@ -275,15 +275,15 @@ function Identify({ token, methods, online, onIdentified }: { token: string; met
             </div>
           )}
           <div className="mt-4 grid grid-cols-3 gap-3">
-            {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'âŒ«', '0', 'OK'].map((k) => (
+            {['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', 'OK'].map((k) => (
               <button
                 key={k}
                 onClick={() => (k === 'OK' ? (field === 'code' ? setField('pin') : submit()) : press(k))}
                 disabled={busy || (k === 'OK' && (field === 'code' ? !code : pin.length < 4 || !code))}
-                className={cn('h-16 rounded-xl text-2xl font-semibold transition active:scale-95 disabled:opacity-40', k === 'OK' ? 'bg-emerald-500 text-slate-950' : k === 'âŒ«' ? 'bg-slate-700' : 'bg-slate-800')}
-                aria-label={k === 'âŒ«' ? 'Delete' : k === 'OK' ? (field === 'code' ? 'Next' : 'Submit') : k}
+                className={cn('h-16 rounded-xl text-2xl font-semibold transition active:scale-95 disabled:opacity-40', k === 'OK' ? 'bg-emerald-500 text-slate-950' : k === '⌫' ? 'bg-slate-700' : 'bg-slate-800')}
+                aria-label={k === '⌫' ? 'Delete' : k === 'OK' ? (field === 'code' ? 'Next' : 'Submit') : k}
               >
-                {k === 'âŒ«' ? <Delete className="mx-auto h-6 w-6" /> : k === 'OK' ? (field === 'code' ? 'Next' : busy ? 'â€¦' : 'OK') : k}
+                {k === '⌫' ? <Delete className="mx-auto h-6 w-6" /> : k === 'OK' ? (field === 'code' ? 'Next' : busy ? '…' : 'OK') : k}
               </button>
             ))}
           </div>
@@ -299,9 +299,9 @@ function Identify({ token, methods, online, onIdentified }: { token: string; met
           <ScanLine className="mx-auto h-20 w-20 text-sky-400" aria-hidden />
           <p className="mt-3 text-xl text-slate-200">{method === 'qr' ? 'Hold your personal QR (mobile app) to the scanner' : 'Tap your access card on the reader'}</p>
           <label htmlFor="kiosk-scan" className="sr-only">Scanned code</label>
-          <input ref={scanRef} id="kiosk-scan" value={scan} onChange={(e) => setScan(e.target.value)} autoComplete="off" className="mt-5 h-14 w-full rounded-xl border border-slate-700 bg-slate-900 px-4 text-center font-mono text-lg focus:border-sky-400 focus:outline-none" placeholder={method === 'qr' ? 'HRMSQR:â€¦' : 'Card UID'} />
+          <input ref={scanRef} id="kiosk-scan" value={scan} onChange={(e) => setScan(e.target.value)} autoComplete="off" className="mt-5 h-14 w-full rounded-xl border border-slate-700 bg-slate-900 px-4 text-center font-mono text-lg focus:border-sky-400 focus:outline-none" placeholder={method === 'qr' ? 'HRMSQR:…' : 'Card UID'} />
           <button type="submit" disabled={!scan.trim() || busy} className="mt-3 h-14 w-full rounded-xl bg-emerald-500 text-lg font-semibold text-slate-950 disabled:opacity-40">
-            {busy ? 'Checkingâ€¦' : 'Continue'}
+            {busy ? 'Checking…' : 'Continue'}
           </button>
         </form>
       )}
@@ -325,7 +325,7 @@ function Confirm({ token, who, showPhoto, onCancel, onDone }: { token: string; w
     try {
       const r = await kioskApi.punch(token, { identify_token: who.identify_token, direction, client_punch_id: clientPunchId, device_time: new Date().toISOString() });
       if (r.status === 'duplicate') onDone({ kind: 'result', ok: true, tone: 'gray', title: 'Already recorded', message: r.message, who, result: r });
-      else if (r.validation === 'flagged') onDone({ kind: 'result', ok: true, tone: 'amber', title: `${direction === 'in' ? 'Check-in' : 'Check-out'} recorded â€” needs review`, message: r.message, who, result: r });
+      else if (r.validation === 'flagged') onDone({ kind: 'result', ok: true, tone: 'amber', title: `${direction === 'in' ? 'Check-in' : 'Check-out'} recorded — needs review`, message: r.message, who, result: r });
       else onDone({ kind: 'result', ok: true, tone: 'green', title: `${direction === 'in' ? 'Checked in' : 'Checked out'} at ${formatTime(r.timestamp)}`, message: `${direction === 'in' ? 'Have a good shift' : 'Thank you'}, ${who.employee.name.split(' ')[0]}.`, who, result: r });
     } catch (e) {
       onDone({ kind: 'result', ok: false, tone: 'red', title: 'Punch not recorded', message: apiErrorMessage(e, 'The kiosk could not reach the server. Please use the mobile app.'), who });
@@ -342,11 +342,11 @@ function Confirm({ token, who, showPhoto, onCancel, onDone }: { token: string; w
       <p className="mt-4 text-sm uppercase tracking-wide text-slate-400">Is this you?</p>
       <h1 className="mt-1 text-4xl font-semibold">{who.employee.name}</h1>
       <p className="mt-1 text-lg text-slate-300">
-        {who.employee.employee_code} Â· {who.employee.designation} Â· {who.employee.department}
+        {who.employee.employee_code} · {who.employee.designation} · {who.employee.department}
       </p>
       <p className="mt-3 text-lg text-slate-300">
-        {who.shift ? `Today: ${who.shift.name} shift ${who.shift.start}â€“${who.shift.end}` : 'No shift rostered today'}
-        {who.last_punch ? ` Â· last ${who.last_punch.direction} ${formatTime(who.last_punch.timestamp)}` : ''}
+        {who.shift ? `Today: ${who.shift.name} shift ${who.shift.start}–${who.shift.end}` : 'No shift rostered today'}
+        {who.last_punch ? ` · last ${who.last_punch.direction} ${formatTime(who.last_punch.timestamp)}` : ''}
       </p>
       <div className="mt-8 grid grid-cols-2 gap-4">
         {(['in', 'out'] as PunchDirection[]).map((d) => (
@@ -362,13 +362,13 @@ function Confirm({ token, who, showPhoto, onCancel, onDone }: { token: string; w
             )}
           >
             {d === 'in' ? <LogIn className="h-8 w-8" aria-hidden /> : <LogOut className="h-8 w-8" aria-hidden />}
-            {busy === d ? 'Savingâ€¦' : d === 'in' ? 'Check in' : 'Check out'}
+            {busy === d ? 'Saving…' : d === 'in' ? 'Check in' : 'Check out'}
             {who.next_direction === d && <span className="text-xs font-medium uppercase tracking-wide">suggested</span>}
           </button>
         ))}
       </div>
       <button onClick={onCancel} disabled={!!busy} className="mt-6 rounded-xl border border-slate-600 px-8 py-3 text-lg text-slate-200">
-        Not me â€” cancel
+        Not me — cancel
       </button>
     </div>
   );
@@ -398,7 +398,7 @@ function UnpairDialog({ code, onCancel, onConfirm }: { code: string; onCancel: (
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6" role="dialog" aria-modal="true" aria-label="Admin: unpair kiosk">
       <div className="w-full max-w-sm rounded-2xl bg-slate-900 p-6">
-        <h2 className="text-xl font-semibold">Admin â€” unpair kiosk</h2>
+        <h2 className="text-xl font-semibold">Admin — unpair kiosk</h2>
         <p className="mt-2 text-sm text-slate-300">Removes the device token from this screen. Type the device code to confirm.</p>
         <input value={v} onChange={(e) => setV(e.target.value)} className="mt-4 h-12 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 font-mono" placeholder={code} aria-label="Device code" />
         <div className="mt-4 flex justify-end gap-2">

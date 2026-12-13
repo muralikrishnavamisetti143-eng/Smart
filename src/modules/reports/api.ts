@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { http } from '@/lib/http';
+import { apiErrorCode, http } from '@/lib/http';
 import { useApiMutation } from '@/lib/query';
 import { viaBackend } from '@/lib/backend';
 import type {
@@ -95,7 +95,7 @@ export function useWidget<T>(dash: DashboardId, wid: string, f: DashboardFilters
     queryKey: ['reporting', 'widget', dash, wid, f],
     enabled,
     staleTime: 2 * 60_000,
-    retry: 1,
+    retry: (n, e) => n < 1 && apiErrorCode(e) !== 'NOT_FOUND',
     queryFn: () =>
       viaBackend(
         async () => (await http.get<WidgetEnvelope<T>>(`${B}/dashboards/${dash}/widgets/${wid}/data`, { params: { period: f.period, facility: f.facility || undefined, dept: f.department || undefined } })).data,

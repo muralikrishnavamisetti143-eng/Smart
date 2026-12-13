@@ -90,7 +90,7 @@ function StructureDrawer({ structure, onClose }: { structure: SalaryStructure | 
   const fac = useFacilities();
   const save = useSaveStructure();
   const [d, setD] = useState<Partial<SalaryStructure>>(
-    structure ?? { name: '', code: '', grade_ids: [], facility_id: null, statutory_profile: 'employee', component_codes: ['BASIC', 'HRA', 'SPL', 'PF', 'ESI', 'PT', 'TDS'], effective_from: new Date().toISOString().slice(0, 10) },
+    structure ?? { name: '', code: '', grade_ids: [], facility_id: null, statutory_profile: 'employee', component_codes: ['BASIC', 'HRA', 'SPL', 'PF', 'ESI', 'PT', 'TDS'].filter((c) => comps.data?.some((x) => x.code === c)), effective_from: new Date().toISOString().slice(0, 10) },
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const toggle = (k: 'grade_ids' | 'component_codes', v: string) => setD((x) => ({ ...x, [k]: (x[k] ?? []).includes(v) ? (x[k] ?? []).filter((y) => y !== v) : [...(x[k] ?? []), v] }));
@@ -108,15 +108,21 @@ function StructureDrawer({ structure, onClose }: { structure: SalaryStructure | 
           </Button>
           <Button
             loading={save.isPending}
-            onClick={() =>
+            onClick={() => {
+              const missing: Record<string, string> = {};
+              if (!d.name?.trim()) missing.name = 'Required';
+              if (!d.code?.trim()) missing.code = 'Required';
+              if (!d.component_codes?.length) missing.component_codes = comps.data?.length ? 'Choose at least one component' : 'This company has no salary components yet. Create them on the Components tab first.';
+              setErrors(missing);
+              if (Object.keys(missing).length) return;
               save.mutate(d, {
                 onSuccess: onClose,
                 onError: (e) => {
                   handleFormError(e);
                   setErrors(fieldErrors(e));
                 },
-              })
-            }
+              });
+            }}
           >
             {structure ? `Save as v${structure.version + 1}` : 'Create structure'}
           </Button>

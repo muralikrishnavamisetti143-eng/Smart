@@ -436,6 +436,7 @@ export interface ReportResult {
 }
 
 export interface PortalJob {
+  privacy_notice?: { version: string; text: string };
   id: string;
   slug: string;
   title: string;

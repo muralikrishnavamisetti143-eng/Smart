@@ -3,6 +3,7 @@ import { env } from '@/config/env';
 import { useAuth } from '@/auth/store';
 import type { ApiErrorBody } from '@/types/common';
 import { mockAdapter } from './mock/adapter';
+import { readApiIssues } from './validation';
 
 /** Single axios instance for the whole app. Base path already contains /api/v1. */
 export const http = axios.create({
@@ -18,8 +19,40 @@ http.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   if (accessToken && !config.headers.get('Authorization')) config.headers.set('Authorization', `Bearer ${accessToken}`);
   // Users holding several roles act as one at a time; the backend still checks the role is assigned.
   if (user?.active_role) config.headers.set('X-Active-Role', user.active_role);
+  // Public pages (careers portal) have no session: tell the API which company they belong to.
+  const code = !accessToken && publicCompany();
+  if (code && !env.useMockApi) config.headers.set('X-Company', code);
   return config;
 });
+
+const COMPANY_KEY = 'hrms.public-company';
+
+function publicCompany() {
+  try {
+    return sessionStorage.getItem(COMPANY_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** `/careers?company=sunrise`: remember the company while the visitor moves between public pages. */
+export function rememberCompanyFromUrl() {
+  const code = new URLSearchParams(window.location.search).get('company');
+  if (!code) return;
+  try {
+    sessionStorage.setItem(COMPANY_KEY, code.toLowerCase());
+  } catch {
+    /* storage blocked: the default company is shown */
+  }
+}
+
+/** Why the last session ended (shown once on the sign-in page). */
+let endedReason: string | null = null;
+export function takeEndedReason() {
+  const r = endedReason;
+  endedReason = null;
+  return r;
+}
 
 let refreshing: Promise<string | null> | null = null;
 
@@ -34,7 +67,9 @@ async function refreshAccessToken(): Promise<string | null> {
     );
     setTokens(data.access_token, data.refresh_token);
     return data.access_token as string;
-  } catch {
+  } catch (e) {
+    const err = (e as AxiosError<ApiErrorBody>)?.response;
+    if (err?.status === 403) endedReason = err.data?.error?.message ?? null; // company suspended, outside sign-in hours...
     logout();
     return null;
   }
@@ -45,7 +80,20 @@ http.interceptors.response.use(
   async (error: AxiosError<ApiErrorBody>) => {
     // Backend puts per-field messages in error.details.field_errors; screens read error.field_errors.
     const body = error.response?.data?.error as (ApiErrorBody['error'] & { details?: { field_errors?: Record<string, string> } }) | undefined;
+    if (body && ['COMPANY_SUSPENDED', 'SUBSCRIPTION_EXPIRED'].includes(body.code) && useAuth.getState().accessToken) {
+      endedReason = body.message;
+      useAuth.getState().logout();
+    }
     if (body && !body.field_errors && body.details?.field_errors) body.field_errors = body.details.field_errors;
+    if (body?.code === 'validation_failed') {
+      const issues = readApiIssues(body.details);
+      if (issues) {
+        body.field_errors ??= issues.fields;
+        body.message = issues.message;
+      }
+    } else if (body?.code === 'VALIDATION_ERROR' && !body.field_errors && body.details && !Array.isArray(body.details) && Object.values(body.details).every((v) => typeof v === 'string')) {
+      body.field_errors = body.details as unknown as Record<string, string>;
+    }
     const original = error.config as (AxiosRequestConfig & { _retry?: boolean }) | undefined;
     const isAuthCall = original?.url?.includes('/auth/');
     if (error.response?.status === 401 && original && !original._retry && !isAuthCall) {

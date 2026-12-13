@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { CalendarPlus, MapPin, Headset, ReceiptText, type LucideIcon } from 'lucide-react';
 import { Card, CardHeader } from '@/components/ui';
 import { usePermissions } from '@/auth/store';
+import { pathAvailable } from '@/auth/modules';
 import { cn } from '@/lib/utils';
 
 interface QuickAction {
@@ -22,8 +23,8 @@ const ACTIONS: QuickAction[] = [
 ];
 
 export function QuickActions({ className, title = 'Quick actions' }: { className?: string; title?: string }) {
-  const { can } = usePermissions();
-  const items = ACTIONS.filter((a) => can(a.permission));
+  const { can, user } = usePermissions();
+  const items = ACTIONS.filter((a) => can(a.permission) && pathAvailable(a.to, user?.modules));
   if (!items.length) return null;
   return (
     <Card className={className}>

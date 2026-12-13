@@ -2,6 +2,7 @@
  * Real-backend (FastAPI) shapes for Company Administration and their mappers to this module's frontend types.
  * Used only by the backend branch of `viaBackend(...)` in ./api.ts.
  */
+import type { OneTimeLogin } from '@/components/OneTimeLoginModal';
 import { http } from '@/lib/http';
 import type { Paginated } from '@/types/common';
 import { useAuth } from '@/auth/store';
@@ -92,7 +93,7 @@ export const beOrg = {
     const body = clean({
       name: b.name, code: id ? undefined : b.code, category: cat,
       is_clinical: b.clinical ?? (b.cadre ? CLINICAL_CADRES.has(b.cadre) : undefined),
-      active: id ? active(b.status) : undefined, version: b.version,
+      default_role_code: b.default_role_code ?? undefined, active: id ? active(b.status) : undefined, version: b.version,
     });
     const r = id ? await patch<Designation>(`/org/designations/${id}`, body) : await post<Designation>('/org/designations', body);
     invalidateOrgDictionaries();
@@ -333,7 +334,7 @@ interface BeUser {
 const SCOPE_RANK: DataScope[] = ['self', 'team', 'department', 'facility', 'all'];
 
 export const toRole = (r: BeRole): AdminRole => ({
-  id: r.system ? r.code : r.id, name: r.name, description: r.description ?? null, system: !!r.system, permissions: r.permissions,
+  id: r.system ? r.code : r.id, code: r.code, name: r.name, description: r.description ?? null, system: !!r.system, permissions: r.permissions,
   data_scope: r.data_scope, facility_scope: [], active: r.active !== false, user_count: r.user_count ?? 0, version: r.version ?? 1,
   cloned_from: r.cloned_from ?? null, updated_at: r.updated_at,
 });
@@ -367,8 +368,8 @@ export const beUsers = {
   setStatus: async (id: string, b: { status: AdminUser['status']; reason?: string }) =>
     toUser((await post<{ user: BeUser }>(`/admin/users/${id}/status`, { status: b.status, reason: b.reason })).user),
   resetPassword: async (id: string) => {
-    const r = await post<{ ok: boolean; delivered_to: string }>(`/admin/users/${id}/reset-password`);
-    return { ok: r.ok, message: `Temporary password sent to ${r.delivered_to}; it must be changed at next sign-in.` };
+    const r = await post<{ ok: boolean; delivered_to: string; one_time_login?: OneTimeLogin }>(`/admin/users/${id}/reset-password`);
+    return { ok: r.ok, login: r.one_time_login, message: `Temporary password sent to ${r.delivered_to}; it must be changed at next sign-in.` };
   },
   setMfa: async (id: string, b: { enabled: boolean; version: number }) => toUser(await post<BeUser>(`/admin/users/${id}/mfa`, { enabled: b.enabled })),
 };

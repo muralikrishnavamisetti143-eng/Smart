@@ -2,7 +2,24 @@
 @tailwind components;
 @tailwind utilities;
 
+.sidebar-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.35) transparent;
+}
+
 @layer base {
+  :root {
+    --brand-50: 243 242 254;
+    --brand-100: 230 229 251;
+    --brand-200: 206 203 248;
+    --brand-300: 171 167 242;
+    --brand-400: 132 126 237;
+    --brand-500: 100 92 232;
+    --brand-600: 79 70 229;
+    --brand-700: 68 60 197;
+    --brand-800: 55 49 160;
+    --brand-900: 43 39 126;
+  }
   html {
     -webkit-font-smoothing: antialiased;
   }
@@ -14,8 +31,27 @@
   }
 }
 
+@layer components {
+  /* Full width by default; w-* utilities win. Sized to content inside filter bars. */
+  .field-control {
+    width: 100%;
+  }
+  .field-control:where(.filter-bar > *) {
+    width: auto;
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: rgb(var(--brand-600));
+  }
+}
+
 /* Leaflet inside cards */
 .leaflet-container {
   @apply rounded-lg;
   font-family: inherit;
+}
+
+/* A table ignores the 1px width of .sr-only and would widen the page on phones. */
+table.sr-only {
+  display: block;
 }

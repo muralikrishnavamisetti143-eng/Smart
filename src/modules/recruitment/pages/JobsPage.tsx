@@ -1,3 +1,4 @@
+import { careersUrl } from '@/auth/store';
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Briefcase, ExternalLink, Globe, Lock, Plus } from 'lucide-react';
@@ -95,16 +96,16 @@ export default function JobsPage() {
       cell: (j) => (
         <div className="flex justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
           {j.status === 'published' && j.visibility === 'public' && (
-            <a href={`/careers/${j.slug}`} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-ink-soft hover:bg-slate-100" aria-label="View on careers page">
+            <a href={careersUrl(j.slug)} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-ink-soft hover:bg-slate-100" aria-label="View on careers page">
               <ExternalLink className="h-3.5 w-3.5" />
             </a>
           )}
-          {can('recruitment.manage') && j.status === 'draft' && (
+          {can('recruitment.jobs.publish') && j.status === 'draft' && (
             <Button size="sm" onClick={() => setConfirm({ job: j, kind: 'publish' })}>
               Publish
             </Button>
           )}
-          {can('recruitment.manage') && j.status === 'published' && (
+          {can('recruitment.jobs.publish') && j.status === 'published' && (
             <Button size="sm" variant="outline" onClick={() => setConfirm({ job: j, kind: 'close' })}>
               Close
             </Button>
@@ -120,7 +121,7 @@ export default function JobsPage() {
         title="Job postings"
         subtitle="Publish approved requisitions to the careers page (public) or internally."
         actions={
-          <Can permission="recruitment.manage">
+          <Can permission="recruitment.jobs.publish">
             <Button icon={<Plus className="h-4 w-4" />} onClick={() => setFormReq('')}>
               New job posting
             </Button>
@@ -155,7 +156,7 @@ export default function JobsPage() {
             title="No job postings here"
             description="Create a posting from an approved requisition."
             action={
-              <Can permission="recruitment.manage">
+              <Can permission="recruitment.jobs.publish">
                 <Button size="sm" onClick={() => setFormReq('')}>
                   New job posting
                 </Button>

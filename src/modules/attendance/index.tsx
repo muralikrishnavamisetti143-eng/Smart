@@ -16,6 +16,7 @@ import {
   ShieldAlert,
   Waypoints,
 } from 'lucide-react';
+import { env } from '@/config/env';
 import type { AppModule } from '../types';
 
 const LiveBoardPage = lazy(() => import('./pages/LiveBoardPage'));
@@ -23,6 +24,7 @@ const TeamAttendancePage = lazy(() => import('./pages/TeamAttendancePage'));
 const ExceptionsPage = lazy(() => import('./pages/ExceptionsPage'));
 const RegularizationsPage = lazy(() => import('./pages/RegularizationsPage'));
 const GeofencesPage = lazy(() => import('./pages/GeofencesPage'));
+const PolicyAttendancePage = lazy(() => import('./pages/PolicyAttendancePage'));
 const WorkModesPage = lazy(() => import('./pages/WorkModesPage'));
 const PunchMapPage = lazy(() => import('./pages/PunchMapPage'));
 const PeriodsPage = lazy(() => import('./pages/PeriodsPage'));
@@ -60,6 +62,7 @@ export const attendanceModule: AppModule = {
       order: 30,
       items: [
         { label: 'Live Board', path: '/attendance/live', icon: Activity, permission: P.live },
+        ...(env.useMockApi ? [] : [{ label: 'Policy Attendance', path: '/attendance/policy', icon: Waypoints, permission: P.view }]),
         { label: 'Team Attendance', path: '/attendance/team', icon: Grid3x3, permission: P.view },
         { label: 'Exceptions', path: '/attendance/exceptions', icon: AlertOctagon, permission: [P.live, P.view] },
         { label: 'Regularisations', path: '/attendance/regularizations', icon: ClipboardCheck, permission: [P.approve, P.view] },
@@ -80,6 +83,7 @@ export const attendanceModule: AppModule = {
     { path: '/me/attendance', element: <MyAttendancePage />, permission: ['self.attendance.view', 'self.attendance.punch'] },
     { path: '/attendance', element: <TeamAttendancePage />, permission: P.view },
     { path: '/attendance/live', element: <LiveBoardPage />, permission: P.live },
+    ...(env.useMockApi ? [] : [{ path: '/attendance/policy', element: <PolicyAttendancePage />, permission: P.view }]),
     { path: '/attendance/team', element: <TeamAttendancePage />, permission: P.view },
     { path: '/attendance/exceptions', element: <ExceptionsPage />, permission: [P.live, P.view] },
     { path: '/attendance/regularizations', element: <RegularizationsPage />, permission: [P.approve, P.view] },

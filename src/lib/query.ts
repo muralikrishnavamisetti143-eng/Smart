@@ -7,7 +7,7 @@ import { apiErrorMessage } from './http';
  * invalidation of the given query keys. No optimistic updates for lifecycle /
  * financial actions — we wait for the server.
  */
-export function useApiMutation<TVars, TData = unknown>(
+export function useApiMutation<TVars = void, TData = unknown>(
   fn: (vars: TVars) => Promise<TData>,
   opts: { success?: string | ((d: TData) => string); invalidate?: QueryKey[]; onSuccess?: (d: TData, v: TVars) => void; silentError?: boolean } = {},
 ) {

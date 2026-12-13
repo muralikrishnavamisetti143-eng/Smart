@@ -26,7 +26,7 @@ export type RoleCode =
 export type DataScope = 'all' | 'facility' | 'department' | 'team' | 'self';
 
 export const ROLE_LABELS: Record<RoleCode, string> = {
-  super_admin: 'Super Admin',
+  super_admin: 'Company Admin',
   hr_manager: 'HR Manager',
   hr_executive: 'HR Executive',
   payroll_officer: 'Payroll / Finance Officer',
@@ -122,6 +122,7 @@ const HR = [
   'holiday.manage',
   'recruitment.view',
   'recruitment.manage',
+  'recruitment.jobs.publish',
   'recruitment.offer.manage',
   'onboarding.manage',
   'onboarding.verify_credentials',
@@ -132,6 +133,7 @@ const HR = [
   'documents.manage',
   'documents.verify',
   'compliance.manage',
+  'compliance.esign',
   'compliance.audit_pack',
   'compliance.items.manage',
   'attendance.correct',
@@ -167,6 +169,7 @@ const PAYROLL = [
   'reimbursement.pay',
   'travel.settle',
   'allowance.manage',
+  'allowance.configure',
   'compliance.view',
   'reports.view',
   'reports.build',
@@ -208,7 +211,7 @@ export const ROLE_PERMISSIONS: Record<RoleCode, string[]> = {
     'admin.directors.manage',
     'audit.export',
   ]),
-  hr_executive: uniq([...SELF, ...HR.filter((p) => !['performance.calibrate', 'audit.view'].includes(p)), 'announcements.manage', 'employee.activate']),
+  hr_executive: uniq([...SELF, ...HR.filter((p) => !['performance.calibrate', 'audit.view', 'recruitment.jobs.publish', 'compliance.esign'].includes(p)), 'announcements.manage', 'employee.activate']),
   payroll_officer: uniq([...SELF, ...PAYROLL]),
   department_head: uniq([...SELF, ...MANAGER]),
   // Clinical staff can sit on interview panels (they only see candidates assigned to them).
@@ -218,7 +221,7 @@ export const ROLE_PERMISSIONS: Record<RoleCode, string[]> = {
   employee: uniq([...SELF]),
   system_admin: uniq([...ADMIN_PERMISSIONS.filter((p) => !['admin.master.manage', 'admin.policies.manage', 'admin.workflows.manage', 'admin.customfields.manage', 'admin.directors.manage'].includes(p)), 'devices.view', 'devices.manage', 'reports.view', 'dashboard.view', 'notifications.view']),
   finance_approver: uniq(['dashboard.view', 'payroll.view', 'payroll.approve', 'payroll.lock', 'reports.view', 'allowance.manage', 'approvals.view', 'approvals.decide', 'notifications.view']),
-  compliance_officer: uniq(['dashboard.view', 'employee.view', 'compliance.view', 'compliance.manage', 'compliance.audit_pack', 'documents.view', 'documents.manage', 'documents.verify', 'onboarding.verify_credentials', 'reports.view', 'audit.view', 'roster.view', 'notifications.view']),
+  compliance_officer: uniq(['dashboard.view', 'employee.view', 'compliance.view', 'compliance.manage', 'compliance.esign', 'compliance.audit_pack', 'documents.view', 'documents.manage', 'documents.verify', 'onboarding.verify_credentials', 'reports.view', 'audit.view', 'roster.view', 'notifications.view']),
   it_agent: uniq(['dashboard.view', 'self.requests.view', 'self.requests.create', 'helpdesk.agent', 'devices.view', 'notifications.view']),
   auditor: uniq(['dashboard.view', 'employee.view', 'compliance.view', 'reports.view', 'audit.view', 'roster.view', 'attendance.view', 'leave.view', 'payroll.view', 'notifications.view']),
 };

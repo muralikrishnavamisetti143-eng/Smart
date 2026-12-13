@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useAuth } from '@/auth/store';
 import { useNavigate } from 'react-router-dom';
 import { BookUser, Eye, Pencil, Plus, Power, Trash2 } from 'lucide-react';
 import {
@@ -168,7 +169,7 @@ function DirectorModal({ contact, onClose }: { contact: DirectorContact | null; 
     contact ?? {
       name: '',
       designation: '',
-      company: 'City General Hospital Group',
+      company: useAuth.getState().user?.company?.name ?? '',
       department: '',
       official_email: '',
       official_phone: '',

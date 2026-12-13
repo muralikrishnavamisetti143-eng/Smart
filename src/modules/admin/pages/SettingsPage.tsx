@@ -142,7 +142,7 @@ function GeneralTab() {
 
   return (
     <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-      <SectionCard title="Branding" subtitle="Shown in the app header, emails and generated letters." dirty={branding.dirty} saving={branding.save.isPending} onSave={() => branding.save.mutate(undefined)} err={branding.err}>
+      <SectionCard title="Branding" subtitle="Used in e-mails and generated letters. The menu uses the name, logo and colour under Company Settings." dirty={branding.dirty} saving={branding.save.isPending} onSave={() => branding.save.mutate(undefined)} err={branding.err}>
         <FormGrid>
           <Field label="Organisation name" required>
             <Input value={b.org_name} onChange={(e) => branding.setDraft({ ...b, org_name: e.target.value })} />

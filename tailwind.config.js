@@ -4,18 +4,10 @@ export default {
   theme: {
     extend: {
       colors: {
-        brand: {
-          50: '#eef6ff',
-          100: '#d9eaff',
-          200: '#bcdaff',
-          300: '#8ec3ff',
-          400: '#59a1ff',
-          500: '#337dfc',
-          600: '#1d5ef1',
-          700: '#1649de',
-          800: '#193db4',
-          900: '#1a378e',
-        },
+        // Company colour: src/lib/theme.ts sets these variables (defaults in index.css).
+        brand: Object.fromEntries(
+          [50, 100, 200, 300, 400, 500, 600, 700, 800, 900].map((n) => [n, `rgb(var(--brand-${n}) / <alpha-value>)`]),
+        ),
         ink: {
           DEFAULT: '#0f172a',
           soft: '#334155',

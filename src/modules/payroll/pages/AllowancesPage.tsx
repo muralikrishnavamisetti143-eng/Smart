@@ -30,7 +30,11 @@ const TYPES = [
 
 export default function AllowancesPage() {
   const [sp, setSp] = useSearchParams();
-  const tab = sp.get('tab') ?? 'rules';
+  const { can } = usePermissions();
+  // The preview needs the staff directory, which an approver-only role cannot open.
+  const canPreview = can('allowance.configure');
+  const wanted = sp.get('tab') ?? 'rules';
+  const tab = wanted === 'preview' && !canPreview ? 'rules' : wanted;
   return (
     <div>
       <PageHeader title="Allowances" subtitle="Effective-dated, versioned rules → reproducible calculations (inputs snapshot + rule version) → maker-checker approve and lock per period." />
@@ -44,7 +48,7 @@ export default function AllowancesPage() {
         tabs={[
           { key: 'rules', label: 'Rules' },
           { key: 'calculations', label: 'Period calculations' },
-          { key: 'preview', label: 'Calculation preview' },
+          ...(canPreview ? [{ key: 'preview', label: 'Calculation preview' }] : []),
         ]}
       />
       {tab === 'rules' && <RulesTab />}
@@ -68,7 +72,7 @@ function RulesTab() {
     (rules.data ?? []).forEach((r) => m.set(r.rule_code, [...(m.get(r.rule_code) ?? []), r]));
     return Array.from(m.entries());
   }, [rules.data]);
-  const manage = can('allowance.manage');
+  const manage = can('allowance.configure');
   return (
     <QueryState isLoading={rules.isLoading} error={rules.error} onRetry={rules.refetch}>
       <div className="mb-4 flex justify-end">
@@ -204,7 +208,12 @@ function RuleDrawer({ mode, rule, onClose }: { mode: 'create' | 'version' | 'edi
           </Button>
           <Button
             loading={save.isPending}
-            onClick={() =>
+            onClick={() => {
+              const missing: Record<string, string> = {};
+              if (mode === 'create' && !/^[A-Z0-9][A-Z0-9_-]*[A-Z0-9]$/.test(d.rule_code ?? '')) missing.rule_code = 'Enter a full code, for example ALW-NIGHT';
+              if (!d.name?.trim()) missing.name = 'Required';
+              setErrors(missing);
+              if (Object.keys(missing).length) return;
               save.mutate(
                 { mode, id: rule?.id, body: { ...d, cap: d.cap || null } },
                 {
@@ -214,8 +223,8 @@ function RuleDrawer({ mode, rule, onClose }: { mode: 'create' | 'version' | 'edi
                     setErrors(fieldErrors(e));
                   },
                 },
-              )
-            }
+              );
+            }}
           >
             Save as draft
           </Button>

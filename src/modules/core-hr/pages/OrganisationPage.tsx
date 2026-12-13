@@ -43,15 +43,15 @@ function ChartNode({ node, depth = 0 }: { node: OrgChartNode; depth?: number }) 
   );
 }
 
-function MasterModal({ kind, record, onClose }: { kind: MasterKind | null; record: any; onClose: () => void }) {
+export function MasterModal({ kind, record, onClose, facilityId, onSaved }: { kind: MasterKind | null; record: any; onClose: () => void; facilityId?: string; onSaved?: (r: { id?: string }) => void }) {
   const qc = useQueryClient();
   const facilities = useFacilities();
-  const [v, setV] = useState<any>(record ?? {});
+  const [v, setV] = useState<any>(record ?? { facility_id: facilityId });
   const heads = useEmployeeOptions({ facility_id: v.facility_id });
   const departments = useDepartments(v.facility_id);
   const save = useApiMutation(
     async () => orgApi.saveMaster(kind!, record, v),
-    { success: 'Saved', onSuccess: () => { qc.invalidateQueries({ queryKey: ['org'] }); onClose(); } },
+    { success: 'Saved', onSuccess: (r: any) => { qc.invalidateQueries({ queryKey: ['org'] }); onSaved?.(r ?? {}); onClose(); } },
   );
   if (!kind) return null;
   const s = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setV({ ...v, [k]: e.target.type === 'checkbox' ? (e.target as HTMLInputElement).checked : e.target.value });

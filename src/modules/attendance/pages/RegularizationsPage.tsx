@@ -1,4 +1,4 @@
-﻿import { useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ArrowRight, Check, Lock, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Alert, Button, Card, ConfirmDialog, DataTable, Drawer, EmptyState, FilterBar, PageHeader, SearchInput, Select, Skeleton, StatusBadge, Tabs, type Column } from '@/components/ui';
@@ -27,18 +27,18 @@ export default function RegularizationsPage() {
     { key: 'type', header: 'Request', cell: (r) => REG_TYPE_LABEL[r.type] },
     {
       key: 'change',
-      header: 'Original â†’ requested',
+      header: 'Original → requested',
       cell: (r) => (
         <span className="whitespace-nowrap text-xs">
-          {r.original.first_in ? formatTime(r.original.first_in) : 'â€”'}â€“{r.original.last_out ? formatTime(r.original.last_out) : 'â€”'}
+          {r.original.first_in ? formatTime(r.original.first_in) : '—'}–{r.original.last_out ? formatTime(r.original.last_out) : '—'}
           <ArrowRight className="mx-1 inline h-3 w-3" aria-hidden />
           <span className="font-medium text-ink">
-            {r.requested_in ? formatTime(r.requested_in) : 'unchanged'}â€“{r.requested_out ? formatTime(r.requested_out) : 'unchanged'}
+            {r.requested_in ? formatTime(r.requested_in) : 'unchanged'}–{r.requested_out ? formatTime(r.requested_out) : 'unchanged'}
           </span>
         </span>
       ),
     },
-    { key: 'raised', header: 'Raised', cell: (r) => <span className="whitespace-nowrap text-xs" title={formatDateTime(r.created_at)}>{fromNow(r.created_at)}{r.on_behalf ? ' Â· on behalf' : ''}</span> },
+    { key: 'raised', header: 'Raised', cell: (r) => <span className="whitespace-nowrap text-xs" title={formatDateTime(r.created_at)}>{fromNow(r.created_at)}{r.on_behalf ? ' · on behalf' : ''}</span> },
     { key: 'status', header: 'Status', cell: (r) => (
       <div className="flex flex-wrap gap-1">
         <StatusBadge status={r.status} />
@@ -74,7 +74,7 @@ export default function RegularizationsPage() {
         ]}
       />
       <FilterBar>
-        <SearchInput value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Search employeeâ€¦" />
+        <SearchInput value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Search employee…" />
         <Select aria-label="Department" value={department} onChange={(e) => { setDepartment(e.target.value); setPage(1); }} options={toOptions(departments.data)} placeholder="All departments" />
       </FilterBar>
       <DataTable
@@ -132,7 +132,7 @@ function ReviewDrawer({ reg, onClose }: { reg: Regularization | null; onClose: (
             <EmployeeCell emp={reg.employee} />
             <StatusBadge status={reg.status} />
           </div>
-          {own && <Alert tone="amber">This is your own request â€” it must be decided by your approver.</Alert>}
+          {own && <Alert tone="amber">This is your own request — it must be decided by your approver.</Alert>}
           {reg.period_locked && reg.status === 'pending' && (
             <Alert tone="red" title="Period locked">
               <span className="inline-flex items-center gap-1">
@@ -143,7 +143,7 @@ function ReviewDrawer({ reg, onClose }: { reg: Regularization | null; onClose: (
           {reg.status === 'pending' && !reg.can_decide && !own && <Alert tone="blue">You can view this request but are not its approver.</Alert>}
 
           <Card>
-            <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">{REG_TYPE_LABEL[reg.type]} Â· {fmtBizDate(reg.work_date)}</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">{REG_TYPE_LABEL[reg.type]} · {fmtBizDate(reg.work_date)}</p>
             <div className="mt-3 grid gap-4 sm:grid-cols-2">
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
                 <p className="text-xs font-semibold text-ink-muted">Original (recorded)</p>
@@ -169,13 +169,13 @@ function ReviewDrawer({ reg, onClose }: { reg: Regularization | null; onClose: (
               {reg.evidence_ref && <p className="mt-1 text-xs text-ink-muted">Evidence: {reg.evidence_ref}</p>}
               <p className="mt-2 text-xs text-ink-muted">
                 Raised {formatDateTime(reg.created_at)}
-                {reg.on_behalf && reg.raised_by ? ` by ${reg.raised_by.name} on behalf` : ''} Â· approver {reg.approver?.name ?? 'HR'}
+                {reg.on_behalf && reg.raised_by ? ` by ${reg.raised_by.name} on behalf` : ''} · approver {reg.approver?.name ?? 'HR'}
               </p>
             </div>
             {reg.decided_at && (
               <div className="mt-3 rounded-lg bg-slate-50 p-3 text-sm">
-                {titleFor(reg.status)} by {reg.decided_by?.name ?? 'â€”'} on {formatDateTime(reg.decided_at)}
-                {reg.decision_reason && <p className="mt-1 text-ink-muted">â€œ{reg.decision_reason}â€</p>}
+                {titleFor(reg.status)} by {reg.decided_by?.name ?? '—'} on {formatDateTime(reg.decided_at)}
+                {reg.decision_reason && <p className="mt-1 text-ink-muted">“{reg.decision_reason}”</p>}
               </div>
             )}
           </Card>

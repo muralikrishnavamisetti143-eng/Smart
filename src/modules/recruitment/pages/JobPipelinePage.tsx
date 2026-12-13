@@ -1,3 +1,4 @@
+import { careersUrl } from '@/auth/store';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, ExternalLink, UserPlus } from 'lucide-react';
@@ -40,19 +41,21 @@ export default function JobPipelinePage() {
         actions={
           <>
             {j.status === 'published' && j.visibility === 'public' && (
-              <a href={`/careers/${j.slug}`} target="_blank" rel="noreferrer">
+              <a href={careersUrl(j.slug)} target="_blank" rel="noreferrer">
                 <Button variant="outline" icon={<ExternalLink className="h-4 w-4" />}>
                   Careers page
                 </Button>
               </a>
             )}
-            <Can permission="recruitment.manage">
+            <Can permission="recruitment.jobs.publish">
               {j.status === 'draft' && <Button onClick={() => setConfirm('publish')}>Publish</Button>}
               {j.status === 'published' && (
                 <Button variant="outline" onClick={() => setConfirm('close')}>
                   Close posting
                 </Button>
               )}
+            </Can>
+            <Can permission="recruitment.manage">
               <Button icon={<UserPlus className="h-4 w-4" />} onClick={() => setAdding(true)} disabled={j.status === 'closed'}>
                 Add candidate
               </Button>

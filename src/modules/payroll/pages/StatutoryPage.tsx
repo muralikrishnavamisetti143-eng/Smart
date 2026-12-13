@@ -32,6 +32,9 @@ const PARAM_LABELS: Record<string, string> = {
   frequency: 'Frequency',
   deduction_months: 'Deduction month(s)',
 };
+/** What the backend needs before it accepts a version. */
+const REQUIRED_PARAMS: Partial<Record<StatutoryType, string[]>> = { PF: ['employee_rate', 'employer_rate'], ESI: ['employee_rate', 'employer_rate', 'wage_threshold'], LWF: ['employee_amount'] };
+const RATE_PARAMS = ['employee_rate', 'employer_rate', 'cess_rate', 'professional_fee_rate'];
 const MONEY_PARAMS = ['wage_ceiling', 'wage_threshold', 'standard_deduction', 'rebate_limit', 'employee_amount', 'employer_amount'];
 
 export default function StatutoryPage() {
@@ -193,7 +196,16 @@ function StatutoryDrawer({ type, base, mode, onClose }: { type: StatutoryType; b
           </Button>
           <Button
             loading={save.isPending}
-            onClick={() =>
+            onClick={() => {
+              const bad: Record<string, string> = {};
+              for (const k of scalarKeys) {
+                const v = String(params[k] ?? '').trim();
+                if (!v && REQUIRED_PARAMS[type]?.includes(k)) bad[`params.${k}`] = 'Required';
+                else if (v && RATE_PARAMS.includes(k) && !(Number(v) >= 0 && Number(v) <= 100)) bad[`params.${k}`] = 'Enter a percentage between 0 and 100';
+              }
+              if (slabs?.some((x) => !x.from || !(type === 'TDS' ? x.rate : x.amount))) bad['params.slabs'] = `Fill in "From" and ${type === 'TDS' ? 'the rate' : 'the amount'} on every row`;
+              setErrors(bad);
+              if (Object.keys(bad).length) return;
               save.mutate(
                 { ...(mode === 'edit' ? { id: base!.id } : {}), type, jurisdiction, effective_from: eff, params, notes: notes || null },
                 {
@@ -203,8 +215,8 @@ function StatutoryDrawer({ type, base, mode, onClose }: { type: StatutoryType; b
                     setErrors(fieldErrors(e));
                   },
                 },
-              )
-            }
+              );
+            }}
           >
             Save version
           </Button>
@@ -214,7 +226,7 @@ function StatutoryDrawer({ type, base, mode, onClose }: { type: StatutoryType; b
       <div className="space-y-5">
         <Alert tone="blue">A version effective today or earlier becomes active immediately and supersedes the previous one; a future date is scheduled. Every version needs Finance confirmation.</Alert>
         <FormGrid>
-          <Field label="Jurisdiction" required error={errors.jurisdiction}>
+          <Field label="Jurisdiction" error={errors.jurisdiction} hint="State name, or leave blank for all of India">
             <Input value={jurisdiction} onChange={(e) => setJurisdiction(e.target.value)} placeholder="e.g. Karnataka" />
           </Field>
           <Field label="Effective from" required error={errors.effective_from}>
@@ -244,7 +256,7 @@ function StatutoryDrawer({ type, base, mode, onClose }: { type: StatutoryType; b
                 </Field>
               );
             return (
-              <Field key={k} label={PARAM_LABELS[k] ?? k} error={err} className={k === 'applicability' ? 'sm:col-span-2' : undefined} hint={k === 'deduction_months' ? 'Comma-separated month numbers, e.g. 6,12' : undefined}>
+              <Field key={k} label={PARAM_LABELS[k] ?? k} required={REQUIRED_PARAMS[type]?.includes(k)} error={err} className={k === 'applicability' ? 'sm:col-span-2' : undefined} hint={k === 'deduction_months' ? 'Comma-separated month numbers, e.g. 6,12' : undefined}>
                 {MONEY_PARAMS.includes(k) ? <MoneyInput value={String(v ?? '')} onChange={(e) => setParams((p) => ({ ...p, [k]: e.target.value }))} /> : <Input value={String(v ?? '')} onChange={(e) => setParams((p) => ({ ...p, [k]: e.target.value }))} />}
               </Field>
             );

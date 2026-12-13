@@ -1,16 +1,24 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, Save } from 'lucide-react';
+import { ArrowLeft, Plus, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { useDepartments, useDesignations, useEmployeeOptions, useFacilities, useGrades, employeeOptions, toOptions } from '@/api/lookups';
-import { Alert, Button, Card, CardHeader, ErrorState, Field, FormGrid, Input, Modal, Select, Skeleton, Stepper, Textarea } from '@/components/ui';
+import { Alert, Button, Card, CardHeader, Checkbox, ErrorState, Field, FormGrid, Input, Modal, Select, Skeleton, Textarea } from '@/components/ui';
 import { apiErrorCode, apiErrorMessage } from '@/lib/http';
 import { usePermissions } from '@/auth/store';
-import { coreApi, coreKeys, useEmployee } from '../api';
+import { pathAvailable } from '@/auth/modules';
+import { env } from '@/config/env';
+import { useSeatUsage } from '@/modules/company/api';
+import { useAssignWorkMode } from '@/modules/attendance/api';
+import { DOW_SHORT } from '@/modules/attendance/constants';
+import { orgToday } from '@/modules/attendance/time';
+import type { WorkMode } from '@/modules/attendance/types';
+import { coreApi, coreKeys, useEmployee, type MasterKind } from '../api';
+import { MasterModal } from './OrganisationPage';
 import { EMPLOYMENT_TYPE_LABEL, type EmployeeFormValues } from '../types';
 
 const phone = z.string().regex(/^\+?[0-9 ()-]{8,18}$/, 'Enter a valid phone number');
@@ -51,21 +59,23 @@ const schema = z.object({
   qualifications: z.string().optional(),
 });
 
-const STEP_FIELDS: (keyof EmployeeFormValues)[][] = [
-  ['first_name', 'last_name', 'dob', 'gender', 'national_id'],
-  ['phone', 'emergency_name', 'emergency_phone', 'personal_email', 'work_email', 'official_phone'],
-  ['facility_id', 'department_id', 'designation_id', 'grade_id', 'employment_type', 'date_of_joining', 'reporting_manager_id'],
-  ['registration_no', 'council'],
-];
-
 export function EmployeeFormPage() {
   const { id } = useParams();
   const isEdit = !!id;
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const { user } = usePermissions();
+  const { user, can } = usePermissions();
+  const { pathname } = useLocation();
+  const saas = !env.useMockApi;
+  const seats = useSeatUsage(saas && !isEdit && pathname.endsWith('/new'));
+  const full = seats.data?.available === 0;
+  // Work preference belongs to the attendance module and needs its own permission.
+  const canSetMode = !isEdit && can(['attendance.workmode.assign', 'attendance.edit']) && pathAvailable('/attendance/work-modes', user?.modules);
+  const assignMode = useAssignWorkMode();
   const existing = useEmployee(id);
-  const [step, setStep] = useState(0);
+  const [master, setMaster] = useState<MasterKind | null>(null);
+  const [mode, setMode] = useState<WorkMode>('office');
+  const [officeDays, setOfficeDays] = useState<number[]>([1, 2, 3, 4, 5]);
   const [serverError, setServerError] = useState<string | null>(null);
   const [dup, setDup] = useState<{ message: string; existingId?: string; hard: boolean } | null>(null);
   const [overrideReason, setOverrideReason] = useState('');
@@ -76,7 +86,7 @@ export function EmployeeFormPage() {
     mode: 'onTouched',
     defaultValues: { nationality: 'Indian', probation_months: '6', facility_id: user?.facility_id ?? '' },
   });
-  const { register, handleSubmit, watch, trigger, reset, setValue, setError, formState } = form;
+  const { register, handleSubmit, watch, reset, setValue, setError, formState } = form;
   const err = formState.errors;
 
   useEffect(() => {
@@ -126,17 +136,23 @@ export function EmployeeFormPage() {
   const managers = useEmployeeOptions({ facility_id: facilityId || undefined });
 
   const isClinical = useMemo(() => !!designations.data?.find((d) => d.id === designationId)?.clinical, [designations.data, designationId]);
-  const steps = isClinical ? ['Identity', 'Contact', 'Employment', 'Clinical'] : ['Identity', 'Contact', 'Employment'];
+  const [pendingMaster, setPendingMaster] = useState<{ kind: MasterKind; id: string } | null>(null);
+  useEffect(() => {
+    if (!pendingMaster) return;
+    const list: { id: string }[] | undefined = { department: departments.data, designation: designations.data, grade: grades.data }[pendingMaster.kind];
+    if (!list?.some((x) => x.id === pendingMaster.id)) return;
+    // After the new option is rendered.
+    const timer = setTimeout(() => {
+      setValue(`${pendingMaster.kind}_id`, pendingMaster.id, { shouldValidate: true });
+      setPendingMaster(null);
+    });
+    return () => clearTimeout(timer);
+  }, [pendingMaster, departments.data, designations.data, grades.data, setValue]);
   const coreLocked = isEdit && !existing.data?.viewer.can_edit_core;
 
   useEffect(() => {
     if (departmentId && departments.data && !departments.data.some((d) => d.id === departmentId)) setValue('department_id', '');
   }, [departments.data, departmentId, setValue]);
-
-  const next = async () => {
-    const ok = await trigger(STEP_FIELDS[step]);
-    if (ok) setStep((s) => Math.min(s + 1, steps.length - 1));
-  };
 
   const save = async (values: EmployeeFormValues, override?: string) => {
     setServerError(null);
@@ -144,6 +160,12 @@ export function EmployeeFormPage() {
     try {
       const saved = isEdit ? await coreApi.update(id!, values, existing.data?.version) : await coreApi.create(values, override);
       qc.invalidateQueries({ queryKey: coreKeys.employees });
+      qc.invalidateQueries({ queryKey: ['company'] });
+      if (canSetMode && mode !== 'office') {
+        const from = values.date_of_joining > orgToday() ? values.date_of_joining : orgToday();
+        // The employee exists either way; a failure here shows its own message and can be fixed under Work Modes.
+        await assignMode.mutateAsync({ employee_id: saved.id, mode, office_days: mode === 'hybrid' ? officeDays : undefined, effective_from: from }).catch(() => undefined);
+      }
       toast.success(isEdit ? 'Employee updated' : 'Employee created in pre-boarding. Complete checks, then activate.');
       navigate(`/employees/${saved.id}`);
     } catch (e: any) {
@@ -167,32 +189,56 @@ export function EmployeeFormPage() {
   if (isEdit && existing.isLoading) return <Skeleton className="h-96 w-full" />;
   if (isEdit && existing.error) return <ErrorState message={apiErrorMessage(existing.error)} onRetry={existing.refetch} />;
 
+  const withAdd = (label: string, kind: MasterKind) => (
+    <span className="flex items-center justify-between">
+      <span>
+        {label}
+        <span className="ml-0.5 text-red-500">*</span>
+      </span>
+      {can('org.edit') && !coreLocked && (
+        <button type="button" onClick={() => setMaster(kind)} className="inline-flex items-center gap-0.5 rounded px-1 font-medium text-brand-700 hover:underline" aria-label={`Add ${kind}`}>
+          <Plus className="h-3 w-3" aria-hidden /> Add
+        </button>
+      )}
+    </span>
+  );
+  const actions = (
+    <Button type="submit" loading={saving} disabled={full} icon={<Save className="h-4 w-4" />}>
+      {isEdit ? 'Save changes' : 'Save employee'}
+    </Button>
+  );
+
   return (
-    <div className="mx-auto max-w-4xl">
-      <Link to={isEdit ? `/employees/${id}` : '/employees'} className="mb-3 inline-flex items-center gap-1 text-sm text-ink-muted hover:text-ink">
-        <ArrowLeft className="h-4 w-4" /> {isEdit ? 'Back to profile' : 'Employees'}
-      </Link>
-      <h1 className="mb-1 text-xl font-semibold">{isEdit ? `Edit ${existing.data?.full_name}` : 'Add employee'}</h1>
-      <p className="mb-5 text-sm text-ink-muted">
-        {isEdit ? 'Changes are versioned and written to the audit log.' : 'New records start in pre-boarding. The employee code and login are generated on activation.'}
-      </p>
-
-      <div className="mb-5">
-        <Stepper steps={steps} current={step} onStepClick={setStep} />
-      </div>
-
+    <div>
       <form onSubmit={handleSubmit((v) => save(v))} noValidate>
-        <Card>
-          {serverError && (
-            <Alert tone="red" className="mb-4">
-              {serverError}
-            </Alert>
-          )}
+        <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <Link to={isEdit ? `/employees/${id}` : '/employees'} className="mb-1 inline-flex items-center gap-1 text-sm text-ink-muted hover:text-ink">
+              <ArrowLeft className="h-4 w-4" /> {isEdit ? 'Back to profile' : 'Employees'}
+            </Link>
+            <h1 className="text-xl font-semibold">{isEdit ? `Edit ${existing.data?.full_name}` : 'New Employee'}</h1>
+            <p className="mt-1 text-sm text-ink-muted">{isEdit ? 'Changes are written to the audit log.' : 'The employee code and login are created when you activate the employee.'}</p>
+          </div>
+          {actions}
+        </div>
 
-          {step === 0 && (
-            <>
-              <CardHeader title="Identity" subtitle="Name, date of birth and gender are mandatory before activation." />
-              <FormGrid cols={3}>
+        {seats.data && seats.data.limit !== null && (
+          <Alert tone={full ? 'red' : seats.data.available! <= Math.min(3, seats.data.limit / 10) ? 'amber' : 'blue'} className="mb-4">
+            {full ? 'Your subscription is full: ' : ''}
+            {seats.data.used} of {seats.data.limit} employees in your subscription are used.{' '}
+            {full && (can('admin.settings.manage') ? <Link to="/account" className="font-medium underline">Request more employees</Link> : 'Ask your Company Admin to request more.')}
+          </Alert>
+        )}
+        {serverError && (
+          <Alert tone="red" className="mb-4">
+            {serverError}
+          </Alert>
+        )}
+
+        <div className="grid items-start gap-5 xl:grid-cols-2">
+          <Card>
+            <CardHeader title="Basic Information" />
+            <FormGrid>
                 <Field label="Title">
                   <Select {...register('title')} options={['Dr', 'Mr', 'Ms', 'Mrs'].map((t) => ({ value: t, label: t }))} placeholder="—" />
                 </Field>
@@ -223,14 +269,6 @@ export function EmployeeFormPage() {
                 <Field label="National ID" error={err.national_id?.message} hint={isEdit ? 'Leave blank to keep the stored value (shown masked).' : 'Used to block duplicate identities. Stored encrypted, shown masked.'}>
                   <Input {...register('national_id')} autoComplete="off" placeholder={isEdit ? existing.data?.national_id_masked ?? '' : ''} />
                 </Field>
-              </FormGrid>
-            </>
-          )}
-
-          {step === 1 && (
-            <>
-              <CardHeader title="Contact" subtitle="At least one phone number and an emergency contact are required." />
-              <FormGrid>
                 <Field label="Personal phone" required error={err.phone?.message}>
                   <Input {...register('phone')} invalid={!!err.phone} placeholder="+91 98450 00000" />
                 </Field>
@@ -243,47 +281,28 @@ export function EmployeeFormPage() {
                 <Field label="Official email" error={err.work_email?.message} hint="Generated on activation if left blank.">
                   <Input type="email" {...register('work_email')} />
                 </Field>
-                <Field label="Present address" className="sm:col-span-2">
-                  <Textarea rows={2} {...register('present_address')} />
-                </Field>
-                <Field label="Permanent address" className="sm:col-span-2">
-                  <Textarea rows={2} {...register('permanent_address')} />
-                </Field>
-              </FormGrid>
-              <h4 className="mb-3 mt-6 text-sm font-semibold">Emergency contact</h4>
-              <FormGrid cols={3}>
-                <Field label="Name" required error={err.emergency_name?.message}>
-                  <Input {...register('emergency_name')} invalid={!!err.emergency_name} />
-                </Field>
-                <Field label="Relation">
-                  <Select {...register('emergency_relation')} options={['spouse', 'parent', 'sibling', 'child', 'friend', 'other'].map((r) => ({ value: r, label: r[0]!.toUpperCase() + r.slice(1) }))} placeholder="—" />
-                </Field>
-                <Field label="Phone" required error={err.emergency_phone?.message}>
-                  <Input {...register('emergency_phone')} invalid={!!err.emergency_phone} />
-                </Field>
-              </FormGrid>
-            </>
-          )}
+            </FormGrid>
+          </Card>
 
-          {step === 2 && (
-            <>
-              <CardHeader title="Employment" subtitle={coreLocked ? 'Core employment fields can only be changed by an HR Manager or Super Admin.' : 'Department options depend on the facility. Only active references are listed.'} />
+          <div className="space-y-5">
+            <Card>
+              <CardHeader title="Job Information" />
               {coreLocked && (
                 <Alert tone="blue" className="mb-4">
                   Use an employment action (transfer / promote) from the profile to request changes to these fields.
                 </Alert>
               )}
               <FormGrid>
-                <Field label="Facility" required error={err.facility_id?.message}>
-                  <Select {...register('facility_id')} disabled={coreLocked} invalid={!!err.facility_id} options={toOptions(facilities.data?.filter((f) => f.status === 'active'))} placeholder="Select facility" />
+                <Field label="Work location" required error={err.facility_id?.message}>
+                  <Select {...register('facility_id')} disabled={coreLocked} invalid={!!err.facility_id} options={toOptions(facilities.data?.filter((f) => f.status === 'active'))} placeholder="Select work location" />
                 </Field>
-                <Field label="Department" required error={err.department_id?.message}>
-                  <Select {...register('department_id')} disabled={coreLocked || !facilityId} invalid={!!err.department_id} options={toOptions(departments.data?.filter((d) => d.status === 'active'))} placeholder={facilityId ? 'Select department' : 'Choose a facility first'} />
+                <Field label={withAdd('Department', 'department')} error={err.department_id?.message}>
+                  <Select {...register('department_id')} disabled={coreLocked || !facilityId} invalid={!!err.department_id} options={toOptions(departments.data?.filter((d) => d.status === 'active'))} placeholder={facilityId ? 'Select department' : 'Choose a work location first'} />
                 </Field>
-                <Field label="Designation" required error={err.designation_id?.message}>
+                <Field label={withAdd('Designation', 'designation')} error={err.designation_id?.message}>
                   <Select {...register('designation_id')} disabled={coreLocked} invalid={!!err.designation_id} options={(designations.data ?? []).map((d) => ({ value: d.id, label: `${d.name}${d.clinical ? ' · clinical' : ''}` }))} placeholder="Select designation" />
                 </Field>
-                <Field label="Grade" required error={err.grade_id?.message}>
+                <Field label={withAdd('Grade', 'grade')} error={err.grade_id?.message}>
                   <Select {...register('grade_id')} disabled={coreLocked} invalid={!!err.grade_id} options={(grades.data ?? []).map((g) => ({ value: g.id, label: `${g.code} — ${g.name}` }))} placeholder="Select grade" />
                 </Field>
                 <Field label="Employment type" required error={err.employment_type?.message}>
@@ -292,7 +311,7 @@ export function EmployeeFormPage() {
                 <Field label="Date of joining" required error={err.date_of_joining?.message}>
                   <Input type="date" {...register('date_of_joining')} disabled={coreLocked} invalid={!!err.date_of_joining} />
                 </Field>
-                <Field label="Reporting manager" error={err.reporting_manager_id?.message} hint="Required for everyone except the top of the hierarchy. Must be an active employee.">
+                <Field label="Reports to" error={err.reporting_manager_id?.message} hint="Required for everyone except the top of the hierarchy. Must be an active employee.">
                   <Select {...register('reporting_manager_id')} disabled={coreLocked} options={employeeOptions(managers.data?.filter((m) => m.id !== id && m.status !== 'suspended'))} placeholder="Select manager" />
                 </Field>
                 {!isEdit && (
@@ -303,14 +322,37 @@ export function EmployeeFormPage() {
                 <Field label="Notice period (days)" hint="Leave blank to use the policy default.">
                   <Input type="number" min={0} {...register('notice_period_days')} disabled={coreLocked} />
                 </Field>
+                {canSetMode && (
+                  <Field label="Work preference" htmlFor="ef-mode" hint="Decides where this employee can punch in.">
+                    <Select
+                      id="ef-mode"
+                      value={mode}
+                      onChange={(e) => setMode(e.target.value as WorkMode)}
+                      options={[
+                        { value: 'office', label: 'Office' },
+                        { value: 'hybrid', label: 'Hybrid' },
+                        { value: 'anywhere', label: 'Anywhere' },
+                        { value: 'work_from_home', label: 'Work from home (add the home location first)', disabled: true },
+                        { value: 'field', label: 'Field (choose zones under Work Modes)', disabled: true },
+                      ]}
+                    />
+                  </Field>
+                )}
+                {canSetMode && mode === 'hybrid' && (
+                  <Field label="Office days" className="sm:col-span-2" error={!officeDays.length ? 'Choose at least one day' : undefined}>
+                    <div className="flex flex-wrap gap-3">
+                      {DOW_SHORT.map((d, i) => (
+                        <Checkbox key={d} label={d} checked={officeDays.includes(i)} onChange={() => setOfficeDays((s) => (s.includes(i) ? s.filter((x) => x !== i) : [...s, i].sort()))} />
+                      ))}
+                    </div>
+                  </Field>
+                )}
               </FormGrid>
-            </>
-          )}
-
-          {step === 3 && isClinical && (
-            <>
-              <CardHeader title="Clinical registration" subtitle="Clinical staff cannot be activated, rostered to clinical duty or paid clinical allowances until their licence is verified." />
-              <FormGrid>
+            </Card>
+            {isClinical && (
+              <Card>
+                <CardHeader title="Clinical Registration" subtitle="Clinical staff cannot be activated until their licence is verified." />
+                <FormGrid>
                 <Field label="Registration number" error={err.registration_no?.message} hint="Required before clinical activation.">
                   <Input {...register('registration_no')} />
                 </Field>
@@ -327,32 +369,41 @@ export function EmployeeFormPage() {
                 <Field label="Qualifications">
                   <Input {...register('qualifications')} placeholder="e.g. MBBS, MD" />
                 </Field>
-              </FormGrid>
-              <Alert tone="blue" className="mt-4">
-                Licence expiry and verification evidence are captured in the employee's Credentials tab after saving.
-              </Alert>
-            </>
-          )}
-
-          <div className="mt-6 flex justify-between border-t border-slate-100 pt-4">
-            <Button variant="outline" onClick={() => setStep((s) => Math.max(0, s - 1))} disabled={step === 0} icon={<ArrowLeft className="h-4 w-4" />}>
-              Back
-            </Button>
-            <div className="flex gap-2">
-              {(isEdit || step === steps.length - 1) && (
-                <Button type="submit" loading={saving} icon={<Save className="h-4 w-4" />}>
-                  {isEdit ? 'Save changes' : 'Create employee'}
-                </Button>
-              )}
-              {step < steps.length - 1 && (
-                <Button variant={isEdit ? 'outline' : 'primary'} onClick={next}>
-                  Next <ArrowRight className="h-4 w-4" />
-                </Button>
-              )}
-            </div>
+                </FormGrid>
+              </Card>
+            )}
           </div>
-        </Card>
+
+          <Card>
+            <CardHeader title="Address" />
+            <FormGrid>
+                <Field label="Present address" className="sm:col-span-2">
+                  <Textarea rows={2} {...register('present_address')} />
+                </Field>
+                <Field label="Permanent address" className="sm:col-span-2">
+                  <Textarea rows={2} {...register('permanent_address')} />
+                </Field>
+            </FormGrid>
+          </Card>
+          <Card>
+            <CardHeader title="Emergency Contact" />
+            <FormGrid>
+                <Field label="Name" required error={err.emergency_name?.message}>
+                  <Input {...register('emergency_name')} invalid={!!err.emergency_name} />
+                </Field>
+                <Field label="Relation">
+                  <Select {...register('emergency_relation')} options={['spouse', 'parent', 'sibling', 'child', 'friend', 'other'].map((r) => ({ value: r, label: r[0]!.toUpperCase() + r.slice(1) }))} placeholder="—" />
+                </Field>
+                <Field label="Phone" required error={err.emergency_phone?.message}>
+                  <Input {...register('emergency_phone')} invalid={!!err.emergency_phone} />
+                </Field>
+            </FormGrid>
+          </Card>
+        </div>
+        <div className="mt-5 flex justify-end">{actions}</div>
       </form>
+
+      <MasterModal key={master ?? 'none'} kind={master} record={null} facilityId={facilityId} onClose={() => setMaster(null)} onSaved={(r) => r?.id && setPendingMaster({ kind: master!, id: r.id })} />
 
       <Modal
         open={!!dup}

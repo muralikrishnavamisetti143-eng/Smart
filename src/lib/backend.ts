@@ -138,11 +138,13 @@ export const PERMISSION_MAP: Record<string, string[]> = {
   'reimbursement.pay': ['reimbursement.pay'],
   'travel.settle': ['travel.settle'],
   'allowance.manage': ['allowance.configure', 'allowance.run'],
+  'allowance.configure': ['allowance.configure'],
   // Recruitment
   'recruitment.requisition.create': ['requisition.create'],
   'recruitment.approve_requisition': ['requisition.approve'],
   'recruitment.view': ['candidate.view'],
   'recruitment.manage': ['pipeline.move', 'job.publish'],
+  'recruitment.jobs.publish': ['job.publish'],
   'recruitment.offer.manage': ['offer.manage'],
   // Any panel member may open My Interviews (backend restricts the list to interviews they're assigned to).
   'recruitment.interview.feedback': ['interview.schedule', 'feedback.give'],
@@ -158,6 +160,7 @@ export const PERMISSION_MAP: Record<string, string[]> = {
   // Compliance & documents
   'compliance.view': ['compliance.credential.verify', 'compliance.document.manage', 'compliance.items.manage', 'credential.verify'],
   'compliance.manage': ['compliance.document.manage', 'compliance.items.manage', 'compliance.fitness.override', 'esign.manage'],
+  'compliance.esign': ['esign.manage'],
   'compliance.audit_pack': ['compliance.auditpack'],
   'compliance.items.manage': ['compliance.items.manage'],
   'documents.view': ['document.verify', 'compliance.document.manage'],

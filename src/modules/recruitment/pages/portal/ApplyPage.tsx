@@ -6,7 +6,7 @@ import { apiErrorCode, apiErrorMessage } from '@/lib/http';
 import { applyToJob, usePortalJob } from '../../api';
 import { PORTAL_CONSENT_VERSION } from '../../types';
 import { fieldErrors } from '../../components/shared';
-import { PortalLayout, PRIVACY_NOTICE } from './PortalLayout';
+import { PortalLayout } from './PortalLayout';
 
 const SOURCES = [
   { value: 'careers_page', label: 'Hospital website' },
@@ -16,10 +16,15 @@ const SOURCES = [
   { value: 'walk_in', label: 'Newspaper / walk-in drive' },
 ];
 
+const DEFAULT_NOTICE =
+  'We collect the details and resume you submit only to assess your application for employment. They are visible to our recruitment team and the hiring department, kept for the period set by our retention policy and then erased or anonymised. You may ask us to withdraw or erase your data.';
+
 export default function ApplyPage() {
   const { slug } = useParams();
   const nav = useNavigate();
   const job = usePortalJob(slug);
+  // The company's own notice; the version the visitor read is sent back with the application.
+  const notice = job.data?.privacy_notice ?? { version: PORTAL_CONSENT_VERSION, text: DEFAULT_NOTICE };
   const [f, setF] = useState({ name: '', email: '', phone: '', source: 'careers_page', cover_note: '' });
   const [resume, setResume] = useState<File | null>(null);
   const [consent, setConsent] = useState(false);
@@ -52,7 +57,7 @@ export default function ApplyPage() {
         resume_file_name: resume!.name,
         resume_size_kb: Math.round(resume!.size / 1024),
         consent: true,
-        consent_version: PORTAL_CONSENT_VERSION,
+        consent_version: notice.version,
       }, resume);
       nav(`/careers/${job.data.slug}/applied`, { replace: true, state: r });
     } catch (err) {
@@ -112,10 +117,10 @@ export default function ApplyPage() {
             </Field>
             <div className={`rounded-lg border p-4 ${errors.consent ? 'border-red-300 bg-red-50' : 'border-slate-200 bg-slate-50'}`}>
               <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-ink">
-                <ShieldCheck className="h-4 w-4 text-brand-600" aria-hidden /> Candidate privacy notice ({PORTAL_CONSENT_VERSION})
+                <ShieldCheck className="h-4 w-4 text-brand-600" aria-hidden /> Candidate privacy notice ({notice.version})
               </p>
               <div className="max-h-28 overflow-y-auto text-xs leading-relaxed text-ink-soft" tabIndex={0}>
-                {PRIVACY_NOTICE}
+                {notice.text}
               </div>
               <Checkbox className="mt-3" checked={consent} onChange={(e) => setConsent(e.target.checked)} label="I have read the privacy notice and consent to my data being processed for recruitment." />
               {errors.consent && (

@@ -297,6 +297,7 @@ export interface AdminUser {
 
 export interface AdminRole extends Versioned {
   id: string;
+  code?: string;
   name: string;
   description?: string | null;
   system: boolean;
