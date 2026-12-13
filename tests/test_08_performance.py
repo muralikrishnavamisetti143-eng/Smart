@@ -388,8 +388,14 @@ async def test_training_credential_and_expiry(client, admin):
     r1 = next(r for r in rows if r["id"] == rec1["id"])
     assert r1["employee"]["id"] == e1 and r1["evidence_name"] == "cert.pdf" and r1["ui_status"] == "expiring"
     assert r1["verified_by_name"] and r1["training_type"] == "clinical"
+    # renewal from the employee's own record: an earlier date is refused, a later one opens a new record
+    early = await client.post(f"/perf/training-records/{rec1['id']}/complete", headers=S["h"][1], data={"completed_on": "2024-12-01"}, files={"file": PDF})
+    assert early.status_code == 422
+    again = await ok(await client.post(f"/perf/training-records/{rec1['id']}/complete", headers=S["h"][1],
+                                       data={"completed_on": "2026-11-25"}, files={"file": PDF}))
+    assert again["id"] != rec1["id"]
     mine = await ok(await client.get("/perf/training-records/me", headers=S["h"][1]))
-    assert [r["id"] for r in mine] == [rec1["id"]]
+    assert [r["id"] for r in mine] == [again["id"]]
 
 
 async def test_locked_cycle_immutable(client, admin):

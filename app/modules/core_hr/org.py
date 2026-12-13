@@ -62,7 +62,7 @@ class DesignationPatch(BaseModel):
     name: str | None = None
     category: str | None = None
     is_clinical: bool | None = None
-    default_role_code: str | None = None
+    default_role_code: str | None = None  # "" removes it
     skills: list[str] | None = None
     active: bool | None = None
     version: int | None = None
@@ -165,6 +165,18 @@ async def update_department(dept_id: str, body: DepartmentPatch, request: Reques
 
 
 # ---- designations ------------------------------------------------------------
+async def _check_default_role(code: str | None, p: Principal) -> None:
+    """The role is granted automatically at activation, so only someone who could grant it by hand may choose it."""
+    if not code:
+        return
+    from app.modules.admin.access import _ensure_within_grantor  # admin imports core_hr
+
+    role = await db.roles.find_one({"code": code, "active": {"$ne": False}})
+    if not role:
+        raise BusinessRuleError(f"Unknown role {code}", code="VALIDATION_ERROR")
+    _ensure_within_grantor(p, role["permissions"])
+
+
 @router.get("/designations")
 async def list_designations(active: bool | None = None, params: PageParams = Depends(page_params), _: Principal = Depends(get_principal)):
     return await paginate(db.designations, clean({"active": active}), params, default_sort="name")
@@ -174,8 +186,7 @@ async def list_designations(active: bool | None = None, params: PageParams = Dep
 async def create_designation(body: DesignationIn, request: Request, p: Principal = Depends(require("org.manage"))):
     code = body.code.upper()
     await ensure_unique(db.designations, {"code": code}, f"Designation {code} exists")
-    if body.default_role_code and not await db.roles.find_one({"code": body.default_role_code}):
-        raise BusinessRuleError(f"Unknown role {body.default_role_code}", code="VALIDATION_ERROR")
+    await _check_default_role(body.default_role_code, p)
     doc = stamp_new({"_id": new_id(), **body.model_dump(), "code": code, "active": True}, p.user_id)
     await db.designations.insert_one(doc)
     await audit("designation.create", "designation", doc["_id"], actor_id=p.user_id, after=doc, ip=client_ip(request))
@@ -186,6 +197,8 @@ async def create_designation(body: DesignationIn, request: Request, p: Principal
 async def update_designation(des_id: str, body: DesignationPatch, request: Request, p: Principal = Depends(require("org.manage"))):
     before = await get_or_404(db.designations, des_id, "Designation")
     changes = clean(body.model_dump(exclude={"version"}))
+    if changes.get("default_role_code") != before.get("default_role_code"):
+        await _check_default_role(changes.get("default_role_code"), p)
     if changes.get("active") is False and (n := await _in_use("employment.designation_id", des_id)):
         raise BusinessRuleError(f"{n} active employees hold this designation", code="REFERENCED_CANNOT_DEACTIVATE")
     doc = await update_versioned(db.designations, des_id, changes, p.user_id, body.version)

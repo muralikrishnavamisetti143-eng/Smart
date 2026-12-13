@@ -16,7 +16,7 @@ router = APIRouter(prefix="/auth", tags=["Auth"])
              summary="Login; returns tokens, or an MFA challenge when MFA is enabled")
 async def login(body: LoginIn, request: Request):
     return await service.login(body.email, body.password, ip=client_ip(request),
-                               user_agent=request.headers.get("user-agent"), device_id=body.device_id)
+                               user_agent=request.headers.get("user-agent"), device_id=body.device_id, company_code=body.company_code)
 
 
 @router.post("/mfa/verify", dependencies=[Depends(limit("mfa", 10, 60))])

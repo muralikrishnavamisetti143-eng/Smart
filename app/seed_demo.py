@@ -189,7 +189,9 @@ async def run(*, reset: bool = False, only: set[str] | None = None, app=None) ->
         if settings.APP_ENV.lower() in ("prod", "production"):
             raise DemoSeedError("--reset refused: APP_ENV is production")
         print(f"reset: dropping database '{settings.MONGO_DB}'", flush=True)
-        await get_client().drop_database(settings.MONGO_DB)
+        for name in await get_client().list_database_names():
+            if name in (settings.MONGO_DB, f"{settings.MONGO_DB}_platform") or name.startswith(f"{settings.MONGO_DB}__"):
+                await get_client().drop_database(name)
     if not settings.SEED_ADMIN_PASSWORD and not await db.users.find_one({"email": settings.SEED_ADMIN_EMAIL.lower()}):
         settings.SEED_ADMIN_PASSWORD = DEMO_PASSWORD  # fresh DB without a configured password: use the demo one
     await seed()            # roles / group / Super Admin (closes the client; it reconnects lazily)

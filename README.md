@@ -46,6 +46,17 @@ python -c "import secrets;print(secrets.token_urlsafe(48))"
 python -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())"
 ```
 
+## Companies (SaaS)
+
+- One installation serves many companies. Each company has its own MongoDB database (`<MONGO_DB>__<company id>`); the
+  existing hospital stays in `MONGO_DB` as the default company. Plans, companies, payments and requests live in `<MONGO_DB>_platform`.
+- **Super Admin** (`/platform/*`): first login `SEED_PLATFORM_EMAIL` / `SEED_PLATFORM_PASSWORD` (empty = `SEED_ADMIN_PASSWORD`).
+  Creates companies, sets plan, modules and employee limit, records payments, suspends companies. Cannot read staff data.
+- **Company Admin** (role `super_admin`): Company Settings and Access Rules (`/company/*`). What a person can open =
+  plan modules − modules switched off − modules blocked for the role; employee actions and sign-in (status, hours, network)
+  can be restricted too. The API enforces all of it (`app/core/tenancy.py`, `app/core/saas_modules.py`).
+- Background jobs run once per company. Payments are recorded by hand; there is no online payment gateway.
+
 ## Demo data
 
 ```powershell
@@ -58,7 +69,7 @@ departments, 15 designations, 8 grades, 30 employees (26 confirmed, emp_015/emp_
 emp_030 suspended). Demo logins use the password set in `.env` as `DEMO_PASSWORD` (the dev `.env` uses `Demo@123`;
 the seeder refuses to run without it) for all: `admin` (also `admin@hospital.local`), `hr`, `hrexec`,
 `payroll`, `head` (ICU head), `doctor`, `nurse`, `tech`, `staff` — `POST /auth/login {"email": "nurse", ...}` works
-because login accepts email or username. Note: the seeder sets the Super Admin's password to `Demo@123`.
+because login accepts email or username. SaaS demo: `superadmin`, and Sunrise Clinic with `sunriseadmin`, `sunrisehr`, `sunrisestaff`, `sunriseramesh`. Note: the seeder sets the Super Admin's password to `Demo@123`.
 
 Frontend seed ids (`fac_main`, `dep_icu`, `emp_008`, `usr_nurse`, ...) map to backend ids in the Mongo collection
 `demo_seed_map` (`{_id: <frontend id>, backend_id, kind, plugin}`).

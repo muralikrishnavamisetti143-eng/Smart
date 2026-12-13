@@ -20,6 +20,7 @@ from typing import Any
 from pymongo import ASCENDING, DESCENDING, IndexModel
 from pymongo.errors import DuplicateKeyError
 
+from app.core.crud import stamp_new
 from app.core.database import db, register_indexes, transaction
 from app.core.errors import BusinessRuleError, NotFound
 from app.core.utils import daterange, new_id, parse_date, today_local, utcnow
@@ -161,6 +162,22 @@ def is_hr(p) -> bool:
 
 
 # ---- types & policies ------------------------------------------------------------------------
+async def seed_default_types(user_id: str | None) -> list[str]:
+    """Typical leave types + group policies, if missing (placeholders until HR confirms them)."""
+    created = []
+    for t in DEFAULT_TYPES:
+        if await db.leave_types.find_one({"code": t["code"]}):
+            continue
+        await db.leave_types.insert_one(stamp_new({
+            "_id": new_id(), **{k: v for k, v in t.items() if k != "policy"}, "is_comp_off": t.get("is_comp_off", False),
+            "facility_scope": [], "active": True}, user_id))
+        await db.leave_policies.insert_one(stamp_new({
+            "_id": new_id(), "type_code": t["code"], "facility_id": None, "effective_from": "2000-01-01",
+            **deep_merge(POLICY_DEFAULTS, t["policy"]), "active": True, "note": "Placeholder pending HR confirmation"}, user_id))
+        created.append(t["code"])
+    return created
+
+
 async def get_type(code: str, *, active_only: bool = True) -> dict:
     q: dict = {"code": code}
     if active_only:

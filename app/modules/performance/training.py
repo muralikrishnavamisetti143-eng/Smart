@@ -221,6 +221,11 @@ async def complete(rec: dict | None, emp: dict, tr: dict, *, completed_on: dt.da
         rec = _new_record(emp, tr, actor.user_id, None)
         rec["assigned_by"] = None
         await db.training_records.insert_one(rec)
+    elif rec["status"] in ("completed", "expiring", "expired") and not rec.get("superseded"):
+        if rec.get("completed_at") and completed_on.isoformat() <= rec["completed_at"]:
+            raise BusinessRuleError(f"A renewal must be later than the last completion ({rec['completed_at']})", code="VALIDATION_ERROR")
+        rec = _new_record(emp, tr, actor.user_id, None)      # renewal: new record, the old one is superseded below
+        await db.training_records.insert_one(rec)
     elif rec["status"] not in ("assigned", "overdue"):
         raise BusinessRuleError(f"Training record is already {rec['status']}", code="INVALID_STATE")
     file_id = None

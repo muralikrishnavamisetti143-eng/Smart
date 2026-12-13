@@ -179,7 +179,7 @@ _SELF_SERVICE = [
 ]
 
 SYSTEM_ROLES: list[dict] = [
-    {"code": "super_admin", "name": "Super Admin", "data_scope": "all", "permissions": ["*"]},
+    {"code": "super_admin", "name": "Company Admin", "data_scope": "all", "permissions": ["*"]},
     {"code": "system_admin", "name": "System Admin (IT)", "data_scope": "all", "permissions": [
         "facility.manage", "template.manage", "user.manage", "role.manage", "sso.configure", "settings.manage",
         "audit.view", "audit.export", "device.manage", "device.assign", "kiosk.configure", "device.monitor",

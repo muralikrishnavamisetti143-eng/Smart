@@ -48,7 +48,7 @@ async def test_seed_and_counts(client):
     assert (await db.employees.find_one({"_id": ids["emp_020"]}))["employee_code"] == "NWC-0020"
     assert (await db.employees.find_one({"_id": ids["emp_002"]}))["employment"].get("manager_id") is None
     assert (await db.departments.find_one({"_id": ids["dep_icu"]}))["head_employee_id"] == ids["emp_004"]
-    assert await db.users.count_documents({"username": {"$type": "string"}}) == 10   # 9 staff logins + finance
+    assert await db.users.count_documents({"username": {"$type": "string"}}) == 31   # every employee + finance
     assert await db.demo_seed_map.count_documents({"_id": {"$regex": "^(fac|dep|des|grd|emp|usr)_[a-z0-9]+$"}}) == 3 + 15 + 15 + 8 + 30 + 10
     assert await db.demo_seed_map.count_documents({"_id": {"$regex": ":geofence$"}}) == 3
 

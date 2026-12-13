@@ -3,9 +3,12 @@ from __future__ import annotations
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from app.core.config import settings
 from app.core.database import db
 from app.core.errors import Forbidden, Unauthorized
 from app.core.rbac import Principal, load_principal
+from app.core.tenancy import access_rules
+from app.core.saas_modules import module_for_path
 from app.core.security import decode_access_token
 
 bearer = HTTPBearer(auto_error=False)
@@ -26,6 +29,13 @@ async def get_principal(request: Request, creds: HTTPAuthorizationCredentials | 
     if user.get("must_change_password") and not request.url.path.endswith(_PWD_CHANGE_ALLOWED):
         raise Forbidden("Password change required", code="password_change_required")
     principal = await load_principal(user)
+    if not principal.is_super and principal.lifecycle_state:
+        rules = await access_rules()
+        if principal.lifecycle_state in rules["blocked_states"]:
+            raise Unauthorized("Your employment status does not allow sign-in", code="account_inactive")
+    mod = module_for_path(request.url.path.removeprefix(settings.API_PREFIX))
+    if mod and mod in principal.blocked_modules:
+        raise Forbidden("This module is turned off by your company administrator.", code="MODULE_DISABLED", details={"module": mod})
     request.state.principal = principal
     return principal
 

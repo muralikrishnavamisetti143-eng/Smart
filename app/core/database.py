@@ -18,6 +18,7 @@ from bson.decimal128 import Decimal128
 from pymongo import AsyncMongoClient, IndexModel
 
 from app.core.config import settings
+from app.core.tenant_context import current_company
 
 
 class DecimalCodec(TypeCodec):
@@ -58,7 +59,14 @@ def get_client() -> AsyncMongoClient:
 
 
 def get_db():
-    return get_client().get_database(settings.MONGO_DB, codec_options=CODEC_OPTIONS)
+    """Database of the current company (the default company when no company is set: CLI scripts, tests)."""
+    company = current_company()
+    return get_client().get_database(company["db_name"] if company else settings.MONGO_DB, codec_options=CODEC_OPTIONS)
+
+
+def platform_db():
+    """SaaS control plane: companies, plans, payments, Super Admins. Never holds employee data."""
+    return get_client().get_database(f"{settings.MONGO_DB}_platform", codec_options=CODEC_OPTIONS)
 
 
 class _DB:

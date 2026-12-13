@@ -731,6 +731,8 @@ async def activate(ob_id: str, p: Principal, ip: str | None, override_duplicate_
 async def _create_and_activate(ob, emp_id, identity, contact, employment, clinical, statutory, body, p, ip, override) -> dict:
     created = emp_id is None
     if created:
+        from app.core.tenancy import ensure_seat
+        await ensure_seat()
         emp_id = new_id()
         emp = {"_id": emp_id, "employee_code": None, "identity": identity, "contact": contact, "employment": employment,
                "clinical": clinical, "statutory": statutory, "custom_fields": body.custom_fields,

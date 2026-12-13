@@ -57,6 +57,8 @@ class Settings(BaseSettings):
 
     SEED_ADMIN_EMAIL: str = "admin@hospital.local"
     SEED_ADMIN_PASSWORD: str = ""
+    SEED_PLATFORM_EMAIL: str = "superadmin@hrms.local"   # first platform Super Admin (manages companies)
+    SEED_PLATFORM_PASSWORD: str = ""                     # empty = same as SEED_ADMIN_PASSWORD
     DEMO_PASSWORD: str = ""  # shared login password for `python -m app.seed_demo` users (dev/demo databases only)
 
     @property

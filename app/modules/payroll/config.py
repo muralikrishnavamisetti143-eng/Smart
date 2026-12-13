@@ -718,7 +718,8 @@ class StatutoryPatch(BaseModel):
 def _validate_params(typ: str, params: dict) -> None:
     missing = [k for k in REQUIRED_PARAMS[typ] if params.get(k) in (None, "", [], {})]
     if missing:
-        raise BusinessRuleError(f"{typ} config is missing {missing}", code="VALIDATION_ERROR")
+        raise BusinessRuleError(f"{typ}: fill in {', '.join(k.replace('_', ' ') for k in missing)}", code="VALIDATION_ERROR",
+                                details={"field_errors": {f"params.{k}": "Required" for k in missing}})
     try:
         if typ == "PT":
             for s in params["slabs"]:

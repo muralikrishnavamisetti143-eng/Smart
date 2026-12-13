@@ -22,7 +22,7 @@ from app.core.pagination import PageParams, page_params, paginate
 from app.core.rbac import Principal
 from app.core.utils import new_id, out, outs, today_local, utcnow
 from app.modules.core_hr.schemas import EMPLOYED_STATES
-from app.modules.core_hr.service import employee_brief
+from app.modules.core_hr.service import employee_brief, full_name
 from app.shared import files as file_svc
 from app.shared.audit import audit
 from app.shared.events import publish
@@ -346,7 +346,6 @@ async def _user_name(user_id: str | None) -> str | None:
     if u.get("employee_id"):
         e = await db.employees.find_one({"_id": u["employee_id"]}, {"identity": 1})
         if e:
-            from app.modules.core_hr.service import full_name
             return full_name(e)
     return u.get("name") or u.get("email")
 
@@ -528,7 +527,9 @@ async def create_signature_request(body: SignatureRequestIn, request: Request, p
         if eid and not uid:
             u = await db.users.find_one({"employee_id": eid, "status": "active"}, {"_id": 1})
             if not u:
-                raise BusinessRuleError(f"Employee {eid} has no active login", code="VALIDATION_ERROR")
+                emp = await db.employees.find_one({"_id": eid}, {"identity": 1})
+                raise BusinessRuleError(f"{full_name(emp) if emp else 'This employee'} has no active login, so they cannot sign. "
+                                        "Activate the employee or create a login first.", code="VALIDATION_ERROR")
             uid = u["_id"]
         elif uid and not eid:
             u = await get_or_404(db.users, uid, "User")

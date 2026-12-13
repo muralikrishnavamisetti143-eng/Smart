@@ -261,9 +261,9 @@ async def user_names(user_ids) -> dict[str, str]:
     ids = [u for u in set(user_ids) if u]
     if not ids:
         return {}
-    users = await db.users.find({"_id": {"$in": ids}}, {"email": 1, "employee_id": 1}).to_list(None)
+    users = await db.users.find({"_id": {"$in": ids}}, {"email": 1, "employee_id": 1, "display_name": 1}).to_list(None)
     briefs = await employee_brief([u["employee_id"] for u in users if u.get("employee_id")])
-    return {u["_id"]: (briefs.get(u.get("employee_id")) or {}).get("name") or u.get("email", "") for u in users}
+    return {u["_id"]: (briefs.get(u.get("employee_id")) or {}).get("name") or u.get("display_name") or u.get("email", "") for u in users}
 
 
 async def generate_employee_code(emp: dict, session=None) -> str:
@@ -321,7 +321,10 @@ async def activate(employee_id: str, actor: Principal, ip: str | None, *, start_
         await notify("employee.welcome", user_ids=[user["_id"]], channels=("email", "in_app"), system=True,
                      title="Welcome — your HRMS login",
                      body=f"Employee code: {code}\nLogin: {login_email}\nTemporary password: {temp_pw}\nPlease change it at first login.")
-    return await get_employee(employee_id)
+    emp = await get_employee(employee_id)
+    if temp_pw:
+        emp["_one_time_login"] = {"email": login_email.lower(), "temporary_password": temp_pw}
+    return emp
 
 
 async def _grant_default_roles(user_id: str, emp: dict, actor_id: str, session=None) -> None:
@@ -411,6 +414,8 @@ async def apply_transition(employee_id: str, action: str, data: dict, actor_id: 
     elif action in ("exit_complete", "terminate"):
         sets.update({"separation.separation_date": eff.isoformat(), "separation.type": action, "is_active_identity": False})
     elif action == "rehire":
+        from app.core.tenancy import ensure_seat
+        await ensure_seat()
         sets.update({"separation": {}, "is_active_identity": True, "employment.doj": eff.isoformat(),
                      "employment.confirmation_date": None,
                      "employment.probation_end": add_months(eff, 6).isoformat()})

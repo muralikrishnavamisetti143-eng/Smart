@@ -23,7 +23,9 @@ ADMIN = {"email": "admin@hospital.local", "password": "ChangeMe@123"}
 async def client():
     """Fresh database per test module, so suites are independent in any order."""
     assert settings.MONGO_DB.endswith("_test"), "refusing to run tests against a non-test database"
-    await get_client().drop_database(settings.MONGO_DB)
+    for name in await get_client().list_database_names():   # main, platform and every company database of this run
+        if name == settings.MONGO_DB or name.startswith((settings.MONGO_DB + "_platform", settings.MONGO_DB + "__")):
+            await get_client().drop_database(name)
     os.environ.setdefault("SEED_ADMIN_PASSWORD", ADMIN["password"])
     await seed()
     await ensure_indexes()

@@ -6,10 +6,13 @@ from pymongo import ASCENDING, IndexModel
 
 from app.core.config import settings
 from app.core.database import db, register_indexes
-from app.core.errors import BusinessRuleError, Unauthorized
+from app.core.errors import AppError, BusinessRuleError, Conflict, Unauthorized
 from app.core.rbac import load_principal
 from app.core.security import (create_access_token, hash_password, random_otp, random_token, sha256,
                                sign_payload, validate_password_policy, verify_password, verify_signed)
+from app.core.tenancy import (access_rules, check_login_rules, company_by_code, company_by_id, default_company,
+                              enabled_modules, ensure_usable, live_companies, refresh_current)
+from app.core.tenant_context import current_company_id, use_company
 from app.core.utils import new_id, utcnow
 from app.shared.audit import audit
 from app.shared.notifications import notify
@@ -45,7 +48,8 @@ async def create_user(*, email: str, password: str | None, employee_id: str | No
 async def _issue_tokens(user: dict, *, ip: str | None, user_agent: str | None, device_id: str | None,
                         family_id: str | None = None) -> dict:
     access, expires_in = create_access_token(user["_id"], extra={"tv": user.get("token_version", 0)})
-    refresh = random_token(48)
+    cid = current_company_id()
+    refresh = (f"{cid}." if cid else "") + random_token(48)   # the prefix tells /auth/refresh which company to open
     await db.refresh_tokens.insert_one({
         "_id": new_id(), "user_id": user["_id"], "token_hash": sha256(refresh), "family_id": family_id or new_id(),
         "revoked": False, "replaced_by": None, "ip": ip, "user_agent": user_agent, "device_id": device_id,
@@ -54,8 +58,50 @@ async def _issue_tokens(user: dict, *, ip: str | None, user_agent: str | None, d
             "must_change_password": bool(user.get("must_change_password"))}
 
 
-async def login(identifier: str, password: str, *, ip: str | None, user_agent: str | None, device_id: str | None) -> dict:
+async def _companies_with(filt: dict, company_code: str | None) -> list[dict]:
+    """Companies (one when a code is given) that have a matching login."""
+    if company_code:
+        c = await company_by_code(company_code)
+        companies = [c] if c else []
+    else:
+        companies = await live_companies()
+    found = []
+    for c in companies:
+        with use_company(c):
+            if user := await db.users.find_one(filt):
+                found.append({**c, "_user": user})
+    return found
+
+
+async def login(identifier: str, password: str, *, ip: str | None, user_agent: str | None, device_id: str | None,
+                company_code: str | None = None) -> dict:
+    """Sign in to whichever company the login belongs to. The same e-mail may exist in several companies: the
+    password decides, and only when it fits more than one is the user asked to choose (so nothing is revealed
+    to somebody who does not know the password)."""
+    from app.modules.platform.service import platform_login
     ident = identifier.lower().strip()
+    if not company_code and (res := await platform_login(ident, password, ip=ip, user_agent=user_agent)):
+        return res
+    found = await _companies_with({"$or": [{"email": ident}, {"username": ident}]}, company_code)
+    if len(found) > 1:
+        matching = [c for c in found if verify_password(password, c["_user"].get("password_hash"))]
+        if len(matching) > 1:
+            raise Conflict("Your login exists in more than one company. Choose the company to open.", code="COMPANY_REQUIRED",
+                           details={"companies": [{"code": c["code"], "name": c["name"]} for c in matching]})
+        found = matching or found
+    for c in found[:-1]:   # wrong password everywhere: count the failure in each company
+        with use_company(c):
+            try:
+                await _login_here(ident, password, c, ip=ip, user_agent=user_agent, device_id=device_id)
+            except AppError:
+                continue
+    if not found:
+        raise Unauthorized("Invalid email or password", code="invalid_credentials")
+    with use_company(found[-1]):
+        return await _login_here(ident, password, found[-1], ip=ip, user_agent=user_agent, device_id=device_id)
+
+
+async def _login_here(ident: str, password: str, company: dict, *, ip: str | None, user_agent: str | None, device_id: str | None) -> dict:
     user = await db.users.find_one({"$or": [{"email": ident}, {"username": ident}]})
     generic = Unauthorized("Invalid email or password", code="invalid_credentials")
     if not user:
@@ -74,6 +120,8 @@ async def login(identifier: str, password: str, *, ip: str | None, user_agent: s
         await db.users.update_one({"_id": user["_id"]}, {"$set": update})
         raise generic
     await db.users.update_one({"_id": user["_id"]}, {"$set": {"failed_logins": 0, "locked_until": None}})
+    ensure_usable(company)                       # suspended / expired company
+    await check_login_rules(user, ip=ip)         # rules set by the Company Admin
 
     if user.get("mfa_enabled"):
         otp = random_otp()
@@ -108,14 +156,33 @@ async def verify_mfa(mfa_token: str, otp: str, *, ip, user_agent) -> dict:
     data = verify_signed(mfa_token)
     if data.get("p") != "mfa":
         raise Unauthorized("Invalid MFA token")
-    await _consume_otp(data["u"], "mfa", otp)
-    user = await db.users.find_one({"_id": data["u"], "status": "active"})
-    if not user:
-        raise Unauthorized("Account is not active")
-    return await _complete_login(user, ip=ip, user_agent=user_agent, device_id=data.get("d"))
+    with use_company(await _company_or_default(data.get("t"))):
+        await _consume_otp(data["u"], "mfa", otp)
+        user = await db.users.find_one({"_id": data["u"], "status": "active"})
+        if not user:
+            raise Unauthorized("Account is not active")
+        return await _complete_login(user, ip=ip, user_agent=user_agent, device_id=data.get("d"))
+
+
+async def _company_or_default(company_id: str | None) -> dict:
+    c = await company_by_id(company_id) if company_id else await default_company()
+    if not c:
+        raise Unauthorized("Company account no longer exists", code="company_missing")
+    return c
 
 
 async def refresh(refresh_token: str, *, ip, user_agent) -> dict:
+    prefix = refresh_token.split(".", 1)[0] if "." in refresh_token else None
+    if prefix == "platform":
+        from app.modules.platform.service import platform_refresh
+        return await platform_refresh(refresh_token, ip=ip, user_agent=user_agent)
+    company = await _company_or_default(prefix)
+    ensure_usable(company)
+    with use_company(company):
+        return await _refresh_here(refresh_token, ip=ip, user_agent=user_agent)
+
+
+async def _refresh_here(refresh_token: str, *, ip, user_agent) -> dict:
     rec = await db.refresh_tokens.find_one({"token_hash": sha256(refresh_token)})
     if not rec or rec["expires_at"] < utcnow():
         raise Unauthorized("Refresh token invalid or expired", code="refresh_invalid")
@@ -127,6 +194,7 @@ async def refresh(refresh_token: str, *, ip, user_agent) -> dict:
     user = await db.users.find_one({"_id": rec["user_id"], "status": "active"})
     if not user:
         raise Unauthorized("Account is not active", code="account_inactive")
+    await check_login_rules(user, ip=ip)
     tokens = await _issue_tokens(user, ip=ip, user_agent=user_agent, device_id=rec.get("device_id"), family_id=rec["family_id"])
     await db.refresh_tokens.update_one({"_id": rec["_id"]}, {"$set": {"revoked": True, "replaced_by": sha256(tokens["refresh_token"])}})
     return tokens
@@ -159,6 +227,12 @@ async def change_password(user_id: str, current: str, new: str, ip: str | None) 
 
 
 async def forgot_password(email: str, ip: str | None) -> None:
+    for c in await _companies_with({"email": email.lower(), "status": "active"}, None):
+        with use_company(c):
+            await _forgot_here(email, ip)
+
+
+async def _forgot_here(email: str, ip: str | None) -> None:
     user = await db.users.find_one({"email": email.lower(), "status": "active"})
     if not user:
         return  # do not reveal whether the account exists
@@ -171,11 +245,25 @@ async def forgot_password(email: str, ip: str | None) -> None:
 
 
 async def reset_password(email: str, otp: str, new: str, ip: str | None) -> None:
+    """Each company that knows the e-mail sent its own code; the code decides which password changes."""
+    error: AppError = Unauthorized("Code expired or invalid", code="otp_invalid")
+    for c in await _companies_with({"email": email.lower(), "status": "active"}, None):
+        with use_company(c):
+            try:
+                return await _reset_here(email, otp, new, ip)
+            except AppError as exc:
+                if exc.code != "otp_invalid":
+                    raise
+                error = exc
+    raise error
+
+
+async def _reset_here(email: str, otp: str, new: str, ip: str | None) -> None:
     user = await db.users.find_one({"email": email.lower(), "status": "active"})
     if not user:
         raise Unauthorized("Code expired or invalid", code="otp_invalid")
-    await _consume_otp(user["_id"], "reset", otp)
     validate_password_policy(new)
+    await _consume_otp(user["_id"], "reset", otp)
     await db.users.update_one({"_id": user["_id"]}, {"$set": {"password_hash": hash_password(new), "must_change_password": False,
                                                               "password_changed_at": utcnow(), "failed_logins": 0, "locked_until": None}})
     await revoke_all_sessions(user["_id"], ip=ip)
@@ -198,7 +286,12 @@ async def me(user_id: str) -> dict:
                         "designation_id": e.get("employment", {}).get("designation_id"),
                         "lifecycle_state": e.get("lifecycle_state")}
     perms = {"*": "all"} if principal.is_super else {k: g.scope for k, g in principal.grants.items()}
-    return {"id": user["_id"], "email": user["email"], "phone": user.get("phone"), "roles": principal.role_codes,
+    company = await refresh_current()
+    modules = sorted(enabled_modules(await access_rules()) - principal.blocked_modules)
+    return {"company": {"id": company["_id"], "code": company["code"], "name": company["name"],
+                        "branding": company.get("branding") or {}},
+            "modules": modules, "is_company_admin": principal.is_super,
+            "id": user["_id"], "email": user["email"], "name": user.get("display_name"), "phone": user.get("phone"), "roles": principal.role_codes,
             "permissions": perms, "employee": employee, "mfa_enabled": user.get("mfa_enabled", False),
             "must_change_password": user.get("must_change_password", False), "last_login_at": user.get("last_login_at"),
             "home": _home_for(principal.role_codes)}

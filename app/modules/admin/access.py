@@ -33,7 +33,9 @@ def _ensure_within_grantor(p: Principal, perms: list[str]) -> None:
         return
     if "*" in perms:
         raise Forbidden("Only a Super Admin can grant all permissions", code="PERMISSION_EXCEEDS_GRANTOR")
-    exceeding = [k for k in perms if not p.has(k)]
+    # A module that is off for the company hides the permission from everybody; the standard roles still contain it,
+    # and HR must be able to hand those roles out.
+    exceeding = [k for k in perms if not p.has(k) and k not in p.withheld]
     if exceeding:
         raise Forbidden(f"You cannot grant permissions you do not hold: {exceeding}", code="PERMISSION_EXCEEDS_GRANTOR")
 
@@ -41,7 +43,7 @@ def _ensure_within_grantor(p: Principal, perms: list[str]) -> None:
 @router.get("/permissions", summary="Permission catalogue grouped by module (+ the keys the caller may grant)")
 async def permissions(p: Principal = Depends(require("role.manage", "user.manage", any_of=True))):
     return {"modules": PERMISSIONS, "scopes": list(SCOPES),
-            "grantor_permissions": ["*"] if p.is_super else sorted(p.grants)}
+            "grantor_permissions": ["*"] if p.is_super else sorted(set(p.grants) | p.withheld)}
 
 
 async def _role_by_ref(ref: str) -> dict:
@@ -178,7 +180,8 @@ class UserIn(BaseModel):
     roles: list[RoleAssignment] = Field(default_factory=list)
 
 
-async def _assign_roles(user_id: str, roles: list[RoleAssignment], p: Principal) -> None:
+async def _role_rows(user_id: str, roles: list[RoleAssignment], p: Principal) -> list[dict]:
+    """Validated assignments; raises before anything is written."""
     refs = [a.role_id for a in roles]
     found = await db.roles.find({"$or": [{"_id": {"$in": refs}}, {"code": {"$in": refs}}]}).to_list(None)
     by_ref = {**{r["code"]: r for r in found}, **{r["_id"]: r for r in found}}
@@ -192,6 +195,11 @@ async def _assign_roles(user_id: str, roles: list[RoleAssignment], p: Principal)
         _ensure_within_grantor(p, role["permissions"])
         rows.append({"_id": new_id(), "user_id": user_id, "role_id": role["_id"], "assigned_by": p.user_id,
                      "scope": {"data_scope": a.data_scope, "facility_ids": a.facility_ids, "department_ids": a.department_ids}})
+    return rows
+
+
+async def _assign_roles(user_id: str, roles: list[RoleAssignment], p: Principal) -> None:
+    rows = await _role_rows(user_id, roles, p)
     await db.user_roles.delete_many({"user_id": user_id})
     if rows:
         await db.user_roles.insert_many(rows)
@@ -295,6 +303,7 @@ async def create_user_ep(body: UserIn, request: Request, p: Principal = Depends(
     if body.employee_id:
         await get_or_404(db.employees, body.employee_id, "Employee")
         await ensure_unique(db.users, {"employee_id": body.employee_id}, "Employee already has a login", code="DUPLICATE_LOGIN")
+    await _role_rows("", body.roles, p)  # check the roles first, so a refusal leaves no half-created login behind
     user = await create_user(email=body.email, password=body.password, employee_id=body.employee_id, phone=body.phone,
                              created_by=p.user_id)
     extra = {k: v for k, v in (("username", body.username), ("mfa_enabled", body.mfa_enabled or None)) if v}
@@ -395,7 +404,10 @@ async def admin_reset_password(user_id: str, request: Request, p: Principal = De
     await notify("user.password_reset_admin", user_ids=[user_id], channels=("email",), system=True,
                  title="Your password was reset", body=f"Temporary password: {temp}\nYou must change it at next login.")
     await audit("user.reset_password", "user", user_id, actor_id=p.user_id, ip=client_ip(request))
-    return {"ok": True, "delivered_to": user["email"]}
+    out = {"ok": True, "delivered_to": user["email"]}
+    if p.is_super:                               # only the Company Admin may see it: others could take over an account
+        out["one_time_login"] = {"email": user["email"], "temporary_password": temp}
+    return out
 
 
 class MfaIn(BaseModel):

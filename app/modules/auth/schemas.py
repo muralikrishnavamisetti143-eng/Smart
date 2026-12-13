@@ -7,6 +7,7 @@ class LoginIn(BaseModel):
     email: str = Field(..., description="Email or username")
     password: str
     device_id: str | None = None
+    company_code: str | None = Field(None, max_length=40, description="Only needed when the login exists in several companies")
 
 
 class TokenOut(BaseModel):

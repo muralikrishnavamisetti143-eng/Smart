@@ -16,6 +16,7 @@ from cryptography.fernet import Fernet, InvalidToken
 
 from app.core.config import settings
 from app.core.errors import Unauthorized, ValidationFailed
+from app.core.tenant_context import current_company_id
 from app.core.utils import new_id, utcnow
 
 # ---- passwords --------------------------------------------------------------
@@ -62,6 +63,8 @@ def create_access_token(user_id: str, *, extra: dict | None = None) -> tuple[str
         "exp": int((now + timedelta(seconds=expires_in)).timestamp()),
         **(extra or {}),
     }
+    if tid := current_company_id():
+        payload["tid"] = tid   # the company this session belongs to
     return jwt.encode(payload, settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM), expires_in
 
 
@@ -120,9 +123,23 @@ def mask(value: str | None, visible: int = 4) -> str | None:
 
 def sign_payload(data: dict, ttl_seconds: int) -> str:
     body = dict(data, exp=int(time.time()) + ttl_seconds)
+    if tid := current_company_id():
+        body["t"] = tid   # links open in the company that issued them
     raw = base64.urlsafe_b64encode(json.dumps(body, separators=(",", ":")).encode()).decode().rstrip("=")
     sig = hmac.new(settings.SIGNING_SECRET.encode(), raw.encode(), hashlib.sha256).hexdigest()
     return f"{raw}.{sig}"
+
+
+def peek_signed(token: str) -> dict | None:
+    """Payload of an authentic token even if expired (used only to find its company); None when forged."""
+    try:
+        raw, sig = token.rsplit(".", 1)
+        expected = hmac.new(settings.SIGNING_SECRET.encode(), raw.encode(), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig, expected):
+            return None
+        return json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)))
+    except (ValueError, TypeError):
+        return None
 
 
 def verify_signed(token: str) -> dict:

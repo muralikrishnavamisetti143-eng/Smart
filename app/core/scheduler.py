@@ -11,6 +11,8 @@ from typing import Awaitable, Callable
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from app.core.config import settings
+from app.core.tenancy import access_problem, live_companies
+from app.core.tenant_context import use_company
 
 log = logging.getLogger("hrms.jobs")
 _jobs: list[tuple[Callable[[], Awaitable], dict, str]] = []
@@ -27,11 +29,16 @@ def job(name: str, **trigger):
 
 def _wrap(fn, name):
     async def run():
-        try:
-            res = await fn()
-            log.info("job %s done: %s", name, res)
-        except Exception:
-            log.exception("job %s failed", name)
+        # Every job runs once per company, inside that company's database; one failing company never stops the rest.
+        for company in await live_companies():
+            if access_problem(company):
+                continue
+            try:
+                with use_company(company):
+                    res = await fn()
+                log.info("job %s [%s] done: %s", name, company["code"], res)
+            except Exception:
+                log.exception("job %s [%s] failed", name, company["code"])
     return run
 
 

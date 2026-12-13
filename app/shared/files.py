@@ -15,6 +15,7 @@ from app.core.config import settings
 from app.core.database import db, register_indexes
 from app.core.errors import NotFound, ValidationFailed
 from app.core.security import sign_payload, verify_signed
+from app.core.tenant_context import current_company_id
 from app.core.utils import new_id, utcnow
 
 register_indexes("files", [IndexModel([("owner_type", ASCENDING), ("owner_id", ASCENDING)])])
@@ -48,7 +49,7 @@ async def save_bytes(data: bytes, *, filename: str, content_type: str, owner_typ
                      uploaded_by: str | None) -> dict:
     fid = new_id()
     now = utcnow()
-    key = f"{now:%Y/%m}/{fid}"
+    key = f"{current_company_id() or 'main'}/{now:%Y/%m}/{fid}"   # one folder per company
     path = _root() / key
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)  # local backend; an S3 backend plugs in here via settings.STORAGE_BACKEND (deployment item)

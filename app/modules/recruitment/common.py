@@ -45,8 +45,7 @@ policy.DEFAULTS.setdefault("recruitment.privacy_notice", {
     "version": "privacy-v2.1-2026",   # same version the web careers portal shows
     "text": ("We collect the details and resume you submit only to assess your application for employment. "
              "They are visible to our recruitment team and the hiring department, retained for the period set by "
-             "our retention policy and then erased or anonymised. You may ask us to withdraw or erase your data. "
-             "(Placeholder wording pending HR / legal confirmation.)")})
+             "our retention policy and then erased or anonymised. You may ask us to withdraw or erase your data.")})
 policy.DEFAULTS.setdefault("recruitment.portal", {"apply_limit": 10, "apply_window_seconds": 3600,
                                                   "read_limit": 120, "read_window_seconds": 60,
                                                   "preboarding_limit": 60, "preboarding_window_seconds": 60})

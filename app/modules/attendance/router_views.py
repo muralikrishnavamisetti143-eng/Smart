@@ -170,6 +170,48 @@ async def team_grid(date_from: str, date_to: str, department_id: str | None = No
             "page_size": params.page_size}
 
 
+# ---- attendance per work-mode policy ---------------------------------------------------------------
+@router.get("/policy-summary", summary="Employees on one work mode with their attendance totals for a period (scoped)")
+async def policy_summary(mode: str, date_from: str, date_to: str, department_id: str | None = None, q: str | None = None,
+                         params: PageParams = Depends(page_params), p: Principal = Depends(require("attendance.view"))):
+    if mode not in svc.WORK_MODES:
+        raise BusinessRuleError(f"mode must be one of {svc.WORK_MODES}", code="VALIDATION_ERROR")
+    dates = _dates(date_from, date_to)
+    if not dates or len(dates) > MAX_GRID_DAYS:
+        raise BusinessRuleError(f"Choose a range of 1-{MAX_GRID_DAYS} days", code="VALIDATION_ERROR")
+    conds: list[dict] = [_emp_scope(p, "attendance.view"), {"lifecycle_state": {"$in": EMPLOYED}}]
+    if department_id:
+        conds.append({"employment.department_id": department_id})
+    if q:
+        conds.append(_name_filter(q))
+    ids = [e["_id"] for e in await db.employees.find({"$and": conds}, {"_id": 1}).sort("employee_code", 1).to_list(None)]
+    # The mode in force at the end of the period decides which policy an employee is listed under.
+    current = {i: "office" for i in ids}
+    async for r in db.employee_work_mode.find({"employee_id": {"$in": ids}, "effective_from": {"$lte": date_to}}).sort([("effective_from", 1), ("created_at", 1)]):
+        current[r["employee_id"]] = r["mode"]
+    on_mode = [i for i in ids if current[i] == mode]
+    page = on_mode[params.skip: params.skip + params.page_size]
+    period = {"employee_id": {"$in": page}, "work_date": {"$gte": date_from, "$lte": date_to}}
+    totals: dict[str, dict] = {i: {"records": 0, "present_days": 0.0, "worked_minutes": 0, "absent_days": 0} for i in page}
+    async for d in db.attendance_daily.find(period, {"employee_id": 1, "status": 1, "present_units": 1, "worked_minutes": 1}):
+        r = totals[d["employee_id"]]
+        r["records"] += 1
+        r["present_days"] += d.get("present_units") or 0
+        r["worked_minutes"] += d.get("worked_minutes") or 0
+        r["absent_days"] += d["status"] == "absent"
+    outside: dict[str, set[str]] = {i: set() for i in page}
+    async for e in db.attendance_events.find({**period, "flags": "OUTSIDE_GEOFENCE"}, {"employee_id": 1, "work_date": 1}):
+        outside[e["employee_id"]].add(e["work_date"])
+    kinds = {"office": ["facility"], "hybrid": ["facility", "home"], "work_from_home": ["home"], "field": ["zone"], "anywhere": []}[mode]
+    fences = await db.geo_fences.find({"type": {"$in": kinds}, "active": True}, {"name": 1, "type": 1, "employee_id": 1}).to_list(None)
+    names = await views.briefs(page)
+    return {"items": [{"employee": names.get(i), **totals[i], "out_of_location_days": len(outside[i])} for i in page],
+            "total": len(on_mode), "page": params.page, "page_size": params.page_size,
+            # Home locations are personal: only how many are registered, never whose.
+            "geofences": [f["name"] for f in fences if f["type"] != "home"],
+            "home_locations": sum(1 for f in fences if f["type"] == "home" and f.get("employee_id") in set(on_mode))}
+
+
 # ---- exceptions ----------------------------------------------------------------------------------------
 SEVERITY = {"no_show": "high", "mock_location": "high", "out_of_fence": "medium", "flagged_punch": "medium",
             "missing_punch": "medium", "late": "low", "low_accuracy": "low"}

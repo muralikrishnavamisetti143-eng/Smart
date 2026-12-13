@@ -14,6 +14,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core import scheduler
 from app.core.config import settings
 from app.core.database import close_client, ensure_indexes, get_db
+from app.core.tenancy import CompanyMiddleware, live_companies
+from app.core.tenant_context import use_company
 from app.core.errors import install_error_handlers
 from app.routers import ROUTERS
 
@@ -24,7 +26,11 @@ logging.getLogger("pymongo").setLevel(logging.WARNING)
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    await ensure_indexes()
+    from app.modules.platform.service import ensure_platform_indexes
+    await ensure_platform_indexes()
+    for company in await live_companies():
+        with use_company(company):
+            await ensure_indexes()
     scheduler.start()
     yield
     scheduler.stop()
@@ -40,6 +46,8 @@ app = FastAPI(
     docs_url="/docs",
     redoc_url="/redoc",
 )
+
+app.add_middleware(CompanyMiddleware)   # added before CORS so that CORS stays outermost (errors keep their headers)
 
 if settings.cors_origins:
     app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=True,

@@ -92,18 +92,7 @@ async def update_type(type_id: str, body: LeaveTypePatch, request: Request, p: P
 
 @router.post("/types/seed-defaults", summary="Create the typical leave types + group policies if missing (placeholders)")
 async def seed_default_types(request: Request, p: Principal = Depends(require("leave.policy.configure"))):
-    created = []
-    for t in svc.DEFAULT_TYPES:
-        if await db.leave_types.find_one({"code": t["code"]}):
-            continue
-        tdoc = stamp_new({"_id": new_id(), **{k: v for k, v in t.items() if k != "policy"}, "is_comp_off": t.get("is_comp_off", False),
-                          "facility_scope": [], "active": True}, p.user_id)
-        await db.leave_types.insert_one(tdoc)
-        pdoc = stamp_new({"_id": new_id(), "type_code": t["code"], "facility_id": None, "effective_from": "2000-01-01",
-                          **svc.deep_merge(svc.POLICY_DEFAULTS, t["policy"]), "active": True,
-                          "note": "Placeholder pending HR confirmation"}, p.user_id)
-        await db.leave_policies.insert_one(pdoc)
-        created.append(t["code"])
+    created = await svc.seed_default_types(p.user_id)
     await audit("leave.type.seed", "leave_type", None, actor_id=p.user_id, after={"created": created}, ip=client_ip(request))
     return {"created": created}
 

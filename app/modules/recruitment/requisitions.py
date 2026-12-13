@@ -167,8 +167,10 @@ async def create_requisition(body: RequisitionIn, request: Request, p: Principal
 @router.get("/requisitions")
 async def list_requisitions(status: str | None = None, department_id: str | None = None, facility_id: str | None = None,
                             q: str | None = None,
-                            params: PageParams = Depends(page_params), p: Principal = Depends(require("requisition.create"))):
-    filt: dict = p.filter("requisition.create", **_SCOPE)
+                            params: PageParams = Depends(page_params),
+                            p: Principal = Depends(require("requisition.create", "job.publish", any_of=True))):
+    # Recruiters who publish jobs must be able to pick the approved requisition, even if they cannot raise one.
+    filt: dict = p.filter("requisition.create" if p.has("requisition.create") else "job.publish", **_SCOPE)
     if status:
         filt["status"] = {"$in": status.split(",")}
     if department_id:

@@ -14,6 +14,7 @@ from app.core.deps import client_ip, get_principal, require
 from app.core.errors import BusinessRuleError, Conflict, Forbidden, NotFound
 from app.core.pagination import PageParams, page_params, paginate
 from app.core.rbac import Principal
+from app.core.tenancy import ensure_seat
 from app.core.utils import new_id, out, outs, today_local, utcnow
 from app.modules.core_hr import service as svc
 from app.modules.core_hr.schemas import (EMPLOYED_STATES, ChangeRequestIn, EmployeeCreate, EmployeePatch, LifecycleIn)
@@ -37,6 +38,7 @@ async def create_employee(body: EmployeeCreate, request: Request, p: Principal =
                           idempotency_key: str | None = Header(None)):
     if cached := await idempotency.get_cached(idempotency_key, p.user_id, "employees.create"):
         return cached
+    await ensure_seat()
     identity = body.identity.model_dump(mode="json")
     contact = body.contact.model_dump(mode="json")
     employment = body.employment.model_dump(mode="json")
@@ -223,7 +225,11 @@ def _get(doc: dict, dotted: str):
 @router.post("/employees/{employee_id}/activate", summary="Activate: code + login + state, after mandatory checks")
 async def activate(employee_id: str, request: Request, p: Principal = Depends(require("employee.lifecycle.approve"))):
     emp = await svc.activate(employee_id, p, client_ip(request))
-    return svc.serialize(emp, p, detail=True)
+    login = emp.pop("_one_time_login", None)
+    out = svc.serialize(emp, p, detail=True)
+    if login and p.has("user.manage"):           # shown once, for companies without e-mail delivery
+        out["one_time_login"] = login
+    return out
 
 
 @router.post("/employees/{employee_id}/lifecycle",
@@ -436,6 +442,7 @@ async def import_employees(request: Request, file: UploadFile = File(...), dry_r
             await svc.duplicate_check(identity, body.contact.model_dump(mode="json"))
             report["valid"] += 1
             if not dry_run:
+                await ensure_seat()
                 emp = {"_id": new_id(), "employee_code": None, "identity": identity, "contact": body.contact.model_dump(mode="json"),
                        "employment": employment, "clinical": {}, "statutory": {}, "custom_fields": {}, "separation": {},
                        "lifecycle_state": "pre_boarding", "is_active_identity": True, "version": 1, "created_at": utcnow(),

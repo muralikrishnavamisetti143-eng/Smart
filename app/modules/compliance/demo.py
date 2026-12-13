@@ -11,18 +11,10 @@ from __future__ import annotations
 
 import datetime as dt
 
+from app.modules.compliance.catalog import DEFAULT_DOCUMENT_TYPES as DOC_TYPES
+
 ORDER = 60
 PDF = b"%PDF-1.4\n% HRMS demo document\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n"
-
-DOC_TYPES = [  # code, label, attributes
-    ("AADHAAR", "Aadhaar card", {"category": "identity", "sensitive": True}),
-    ("PAN", "PAN card", {"category": "identity", "sensitive": True}),
-    ("DEGREE", "Qualification certificate", {"category": "qualification"}),
-    ("APPOINTMENT", "Appointment letter", {"category": "contract", "signing": "sign"}),
-    ("MEDICAL_FITNESS", "Pre-employment medical fitness", {"category": "health", "sensitive": True, "has_expiry": True}),
-    ("POLICE_VERIFICATION", "Police verification certificate", {"category": "statutory", "has_expiry": True}),
-    ("EXPERIENCE", "Experience letter", {"category": "other"}),
-]
 
 CLINICAL = ["doctor", "nurse", "technician"]
 REQUIREMENTS = [  # key, body (type_key resolved by the backend catalogue)

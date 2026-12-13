@@ -105,6 +105,17 @@ def requirement_type_key(req: dict, types: list[dict]) -> str:
 
 
 # ---- document types (Core HR master) ------------------------------------------------------------------
+DEFAULT_DOCUMENT_TYPES = [  # code, label, attributes
+    ("AADHAAR", "Aadhaar card", {"category": "identity", "sensitive": True}),
+    ("PAN", "PAN card", {"category": "identity", "sensitive": True}),
+    ("DEGREE", "Qualification certificate", {"category": "qualification"}),
+    ("APPOINTMENT", "Appointment letter", {"category": "contract", "signing": "sign"}),
+    ("MEDICAL_FITNESS", "Pre-employment medical fitness", {"category": "health", "sensitive": True, "has_expiry": True}),
+    ("POLICE_VERIFICATION", "Police verification certificate", {"category": "statutory", "has_expiry": True}),
+    ("EXPERIENCE", "Experience letter", {"category": "other"}),
+]
+
+
 def document_type_view(m: dict) -> dict:
     a = m.get("attributes") or {}
     return {"id": m["code"], "code": m["code"], "name": m["label"], "category": a.get("category") or "other",

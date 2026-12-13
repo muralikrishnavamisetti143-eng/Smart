@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from app.core.database import db
 from app.core.errors import Forbidden
 from app.core.permissions import SCOPE_RANK
+from app.core.saas_modules import permissions_of, ALL_MODULES
 
 
 @dataclass
@@ -44,15 +45,21 @@ class Principal:
     grants: dict[str, Grant]
     is_super: bool = False
     is_service: bool = False  # device / system caller
+    lifecycle_state: str | None = None
+    blocked_modules: set[str] = field(default_factory=set)   # off for the company, or for this user's role
+    denied: set[str] = field(default_factory=set)            # permission keys of those modules
+    withheld: set[str] = field(default_factory=set)          # in the user's roles, but switched off by the rules above
 
     # ---- checks ---------------------------------------------------------
     def has(self, perm: str) -> bool:
-        return self.is_super or perm in self.grants
+        return perm not in self.denied and (self.is_super or perm in self.grants)
 
     def has_any(self, *perms: str) -> bool:
         return any(self.has(p) for p in perms)
 
     def grant(self, perm: str) -> Grant | None:
+        if perm in self.denied:
+            return None
         if self.is_super:
             return Grant("all")
         return self.grants.get(perm)
@@ -117,7 +124,7 @@ async def load_principal(user: dict) -> Principal:
     employee = None
     if user.get("employee_id"):
         employee = await db.employees.find_one(
-            {"_id": user["employee_id"]}, {"employment.facility_id": 1, "employment.department_id": 1})
+            {"_id": user["employee_id"]}, {"employment.facility_id": 1, "employment.department_id": 1, "lifecycle_state": 1})
     emp_fac = (employee or {}).get("employment", {}).get("facility_id")
     emp_dept = (employee or {}).get("employment", {}).get("department_id")
 
@@ -152,7 +159,18 @@ async def load_principal(user: dict) -> Principal:
         for p in perms:
             grants[p] = grants[p].merge(grant) if p in grants else grant
 
+    # Company rules: subscription + modules switched off + modules blocked for the role + employee restrictions.
+    from app.core.tenancy import access_rules, enabled_modules, role_blocked_modules
+    rules = await access_rules()
+    blocked = (set(ALL_MODULES) - enabled_modules(rules)) | role_blocked_modules(rules, codes)
+    denied = permissions_of(blocked)
+    if not is_super:
+        denied |= {k for k in rules["employee_restrictions"] if k in grants and grants[k].scope == "self"}
+    withheld = set(grants) & denied
+    grants = {k: g for k, g in grants.items() if k not in denied}
+
     return Principal(
         user_id=user["_id"], email=user.get("email", ""), employee_id=user.get("employee_id"),
         facility_id=emp_fac, department_id=emp_dept, role_codes=codes, grants=grants, is_super=is_super,
+        lifecycle_state=(employee or {}).get("lifecycle_state"), blocked_modules=blocked, denied=denied, withheld=withheld,
     )
