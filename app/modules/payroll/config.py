@@ -16,7 +16,7 @@ from app.core.deps import client_ip, get_principal, require
 from app.core.errors import BusinessRuleError, Conflict, Forbidden, NotFound
 from app.core.rbac import Principal
 from app.core.utils import clean, new_id, today_local, utcnow
-from app.modules.payroll import formula
+from app.modules.payroll import emp_settings, formula
 from app.modules.payroll.common import (CODE_RE, EMPLOYED_STATES, RESERVED_CODES, STATUTORY_TYPES, ZERO, dec,
                                         emp_ids_matching, emp_refs, employee_or_404, ensure_emp_access, fy_of,
                                         jsonable, o, os_, period_bounds, user_refs)
@@ -562,10 +562,10 @@ async def get_salary(employee_id: str, on_date: str | None = None, p: Principal 
     if not resolved:
         return jsonable({"current": None, "breakup": [], "summary": None, **meta})
     sal, struct, comps = resolved
-    from app.modules.payroll.engine import structure_lines, variables_from_inputs
+    from app.modules.payroll.engine import apply_settings, structure_lines, variables_from_inputs
     ex: list[dict] = []
     v = variables_from_inputs({"payable_days": 30, "period_days": 30}, dec(sal["ctc"]), Decimal("1"))
-    lines, _ = structure_lines(comps, v, Decimal("1"), Decimal("0.01"), ex)
+    lines, _ = structure_lines(apply_settings(comps, emp_settings.stored(emp)), v, Decimal("1"), Decimal("0.01"), ex)
     names = await user_refs([sal.get("updated_by") or sal.get("created_by")])
     cur = {**o(sal), "structure_id": struct["_id"], "structure_name": struct["name"],
            "updated_by_name": (names.get(sal.get("updated_by") or sal.get("created_by")) or {}).get("name")}
@@ -600,46 +600,80 @@ async def facility_state(facility_id: str | None) -> str | None:
     return (fac or {}).get("state") or (((fac or {}).get("address") or {}) if isinstance((fac or {}).get("address"), dict) else {}).get("state")
 
 
-async def salary_summary(emp: dict | None, comps: list[dict], ctc: Decimal, on_date: str) -> dict:
-    """Monthly breakup at full attendance incl. estimated statutory deductions (UI: earnings / deductions / employer)."""
-    from app.modules.payroll.engine import statutory_lines, structure_lines, variables_from_inputs
+async def salary_summary(emp: dict | None, comps: list[dict], ctc: Decimal, on_date: str,
+                         settings: dict | None = None) -> dict:
+    """Monthly breakup at full attendance incl. estimated statutory deductions (UI: earnings / deductions / employer),
+    the same ×12 (`annual`) and the year's income-tax estimate (`tax`). `settings` = stored per-employee payroll
+    settings (default: the employee's own)."""
+    from app.modules.payroll.engine import apply_settings, statutory_lines, structure_lines, variables_from_inputs
+    st = emp_settings.stored(emp) if settings is None else settings
     ex: list[dict] = []
     v = variables_from_inputs({"payable_days": 30, "period_days": 30}, ctc, Decimal("1"))
-    lines, _ = structure_lines(comps, v, Decimal("1"), Decimal("0.01"), ex)
+    lines, _ = structure_lines(apply_settings(comps, st), v, Decimal("1"), Decimal("0.01"), ex)
     e = (emp or {}).get("employment", {})
     statutory = await statutory_for(await facility_state(e.get("facility_id")), on_date)
-    stat, _ = statutory_lines(lines, statutory, month=int(on_date[5:7]), employment_type=e.get("type"), quantum=Decimal("0.01"),
-                              tds_ctx={"months_remaining": 12}, exceptions=ex)
+    run_cfg = await policy.value("payroll.run")
+    fy_label, _first, _last = fy_of(on_date[:7], int(run_cfg.get("fy_start_month", 4)))
+    decl = await db.tax_declarations.find_one({"employee_id": emp["_id"], "fy": fy_label}) if emp else None
+    tds_ctx = {"months_remaining": 12, "regime": (decl or {}).get("regime"), "exemptions": (decl or {}).get("exemptions_total")}
+    stat, info = statutory_lines(lines, statutory, month=int(on_date[5:7]), employment_type=e.get("type"), quantum=Decimal("0.01"),
+                                 tds_ctx=tds_ctx, exceptions=ex, settings=st)
     all_ = [breakup_line(ln) for ln in lines + stat]
     pick = lambda t: [x for x in all_ if x["type"] == t]  # noqa: E731
     total = lambda t: sum((x["amount"] for x in all_ if x["type"] == t), ZERO)  # noqa: E731
     gross, ded = total("earning"), total("deduction")
+    twelve = lambda rows: [{**x, "amount": x["amount"] * 12} for x in rows]  # noqa: E731
+    employer_pf = sum((x["amount"] for x in all_ if x["code"] == "PF_ER"), ZERO)
+    monthly_tds = sum((x["amount"] for x in all_ if x["code"] == "TDS"), ZERO)
+    tds_cfg = statutory.get("TDS") or {}
     return {"ctc_annual": ctc, "ctc_monthly": (ctc / 12).quantize(Decimal("0.01")), "earnings": pick("earning"),
             "deductions": pick("deduction"), "employer": pick("employer"),
             "variable": [{"code": c["code"], "name": c.get("name") or c["code"],
                           "note": f"{'₹' + str(c['rate']) if c.get('rate') is not None else 'rate pending'} × {c.get('input')}"}
                          for c in comps if c.get("method") == "rate"],
             "gross_monthly": gross, "deductions_monthly": ded, "net_monthly": gross - ded, "employer_monthly": total("employer"),
+            "annual": {"earnings": twelve(pick("earning")), "deductions": twelve(pick("deduction")), "gross": gross * 12,
+                       "total_deductions": ded * 12, "net": (gross - ded) * 12, "employer_pf": employer_pf * 12},
+            "tax": {"fy": f"FY{fy_label}", "regime": info.get("tds_regime") or tds_ctx["regime"] or tds_cfg.get("default_regime"),
+                    "taxable_income": info.get("tds_projected_income", max(ZERO, dec(info.get("taxable")) * 12)),
+                    "annual_tax": info.get("tds_annual", ZERO), "monthly_tds": monthly_tds,
+                    "enabled": st.get("tds_enabled", True) is not False},
+            "payroll_settings": emp_settings.effective(st, raw=True),
             "warnings": ex}
 
 
 class SalaryPreviewIn(BaseModel):
-    structure_code: str
+    structure_code: str | None = Field(None, description="Omit with employee_id to auto-pick the employee's structure")
     ctc: Decimal = Field(..., gt=0)
     overrides: list[SalaryOverride] = Field(default_factory=list)
     employee_id: str | None = None
     on_date: str | None = Field(None, pattern=DATE)
+    payroll_settings: emp_settings.PreviewSettings | None = Field(
+        None, description="Try per-employee payroll settings (merged over the employee's saved ones); nothing is saved")
 
 
 @router.post("/payroll/salary-preview", summary="Monthly breakup for a structure + CTC (+ overrides); nothing is saved")
 async def salary_preview(body: SalaryPreviewIn, _p: Principal = Depends(require("payroll.structure.manage", "payroll.view", any_of=True))):
     d = body.on_date or today_local().isoformat()
-    st = (await structures_as_of(d)).get(body.structure_code)
-    if not st:
-        raise BusinessRuleError(f"Structure {body.structure_code} is not active on {d}", code="VALIDATION_ERROR")
-    comps = await build_component_set(st["components"], d, [clean(x) for x in body.model_dump(mode="python")["overrides"]])
     emp = await db.employees.find_one({"_id": body.employee_id}) if body.employee_id else None
-    return jsonable(await salary_summary(emp, comps, body.ctc, d))
+    if body.employee_id and not emp:
+        raise NotFound("Employee not found", code="NOT_FOUND")
+    if body.structure_code:
+        st = (await structures_as_of(d)).get(body.structure_code)
+        if not st:
+            raise BusinessRuleError(f"Structure {body.structure_code} is not active on {d}", code="VALIDATION_ERROR")
+    elif emp:  # same auto-pick as PUT /employees/{id}/salary (grade / facility / employment type)
+        st = await structure_for(emp, None, d)
+    else:
+        raise BusinessRuleError("Give structure_code or employee_id", code="VALIDATION_ERROR",
+                                details={"field_errors": {"structure_code": "Required without employee_id"}})
+    comps = await build_component_set(st["components"], d, [clean(x) for x in body.model_dump(mode="python")["overrides"]])
+    settings = emp_settings.stored(emp)
+    if body.payroll_settings is not None:
+        settings = {**settings, **emp_settings.to_store(body.payroll_settings.model_dump(exclude_unset=True))}
+    res = await salary_summary(emp, comps, body.ctc, d, settings=settings)
+    res["structure"] = {"id": st["_id"], "code": st["code"], "name": st.get("name")}
+    return jsonable(res)
 
 
 @router.get("/payroll/employee-salaries", summary="Employees with their current salary assignment (paginated)")

@@ -339,8 +339,9 @@ async def case_reviewers(_p: Principal = Depends(require("case.review"))):
 
 # ---- categories & teams (config) ------------------------------------------------------------
 @router.get("/ticket-categories", summary="Active categories / subcategories for the request form")
-async def list_categories(kind: str | None = None, _: Principal = Depends(get_principal)):
-    q: dict = {"active": True}
+async def list_categories(kind: str | None = None, include_inactive: bool = False, p: Principal = Depends(get_principal)):
+    # admins (Company Settings > Issue Type) also see switched-off categories so they can switch them back on
+    q: dict = {} if include_inactive and p.has("masterdata.manage") else {"active": True}
     if kind:
         q["kind"] = {"$in": kind.split(",")}
     return [out(c) for c in await db.ticket_categories.find(q).sort("name", 1).to_list(None)]

@@ -64,7 +64,7 @@ _PATHS: list[tuple[re.Pattern, str]] = [(re.compile(rx), mod) for rx, mod in (
     (r"^/(attendance|work-modes)\b", "attendance"),
     (r"^/(shifts|rosters|assignments|swaps|open-shifts|oncall|coverage-rules|rotation-patterns|fatigue-rules)\b", "roster"),
     (r"^/(leave|holidays|comp-offs)\b", "leave"),
-    (r"^/(recruitment|requisitions|jobs|candidates|applications|interviews|offers|offer-templates|onboarding|"
+    (r"^/(recruitment|requisitions|jobs|candidates|applications|interviews|offers|offer-templates|onboarding(?!-requests)|"
      r"onboarding-documents|onboarding-tasks|portal)\b", "recruitment"),
     (r"^/perf\b", "performance"),
     (r"^/compliance/(employees|employee-documents|document-types|credential-types|authorities)\b", "core_hr"),   # employee document panels

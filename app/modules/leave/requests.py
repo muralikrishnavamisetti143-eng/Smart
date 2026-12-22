@@ -207,6 +207,8 @@ async def evaluate(body: ApplyIn, emp: dict, *, exclude_id: str | None = None, p
             raise BusinessRuleError(f"Insufficient {t['name']} balance", code="INSUFFICIENT_BALANCE",
                                     details={"balance": float(balance), "available": float(available),
                                              "requested": float(days)})
+    from app.modules.leave.blackouts import check_blackout
+    await check_blackout(emp, t["code"], body.from_date, body.to_date)
     warnings = []
     conc = await policy.value("leave.concurrency", employee=emp)
     if conc.get("max_off_per_department"):

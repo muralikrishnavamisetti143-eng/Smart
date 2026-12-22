@@ -10,6 +10,7 @@ import hashlib
 import hmac
 import re
 
+from pydantic import ValidationError
 from pymongo import ASCENDING, DESCENDING, IndexModel, TEXT
 
 from app.core.config import settings
@@ -18,7 +19,8 @@ from app.core.errors import BusinessRuleError, Conflict, NotFound
 from app.core.rbac import Principal
 from app.core.security import decrypt, encrypt, mask
 from app.core.utils import add_months, new_id, parse_date, today_local, utcnow
-from app.modules.core_hr.schemas import EMPLOYED_STATES, EMPLOYMENT_TYPES
+from app.modules.core_hr.schemas import (DEFAULT_EMPLOYEE_CATEGORIES, EMPLOYED_STATES, EMPLOYEE_CODE_RE, EMPLOYMENT_TYPES,
+                                         NONCORE_EMPLOYMENT_FIELDS, EmployeeCreate, EmploymentIn, normalize_marital_status)
 from app.shared import policy
 from app.shared.audit import audit
 from app.shared.events import publish
@@ -40,7 +42,7 @@ register_indexes("scheduled_changes", [IndexModel([("status", ASCENDING), ("effe
 SENSITIVE_PATHS = {"identity.national_id_enc", "statutory.pan_enc"}
 CORE_SECTIONS = {"employment", "clinical", "statutory"}
 PERSONAL_IDENTITY_FIELDS = {"title", "first_name", "middle_name", "last_name", "blood_group", "marital_status",
-                            "nationality", "photo_file_id"}
+                            "nationality", "photo_file_id", "father_name", "mother_name"}
 PERSONAL_CONTACT_FIELDS = {"personal_phone", "personal_email", "present_address", "permanent_address", "emergency"}
 
 
@@ -114,9 +116,21 @@ def _encrypt_inputs(identity: dict, statutory: dict | None) -> None:
 
 # ---- reference integrity -------------------------------------------------------
 
+async def employment_types() -> tuple[str, ...]:
+    """Built-in employment types plus the company's own (Company Settings > Employee > Types,
+    stored as master values of type `employment_type`; deactivated ones are refused for new use)."""
+    custom = await db.master_values.find({"type": "employment_type", "deleted": {"$ne": True}}, {"code": 1, "active": 1, "label": 1}).to_list(None)
+    # older master values that only re-describe a built-in type (e.g. PERM "Permanent") are not new types
+    builtin_labels = {t.replace("_", " ") for t in EMPLOYMENT_TYPES}
+    custom = [c for c in custom if c["code"].lower() in EMPLOYMENT_TYPES or str(c.get("label") or "").strip().lower() not in builtin_labels]
+    off = {c["code"].lower() for c in custom if c.get("active") is False}
+    return tuple(t for t in dict.fromkeys([*EMPLOYMENT_TYPES, *(c["code"].lower() for c in custom)]) if t not in off)
+
+
 async def validate_employment(emp_section: dict, employee_id: str | None = None) -> None:
-    if emp_section.get("type") and emp_section["type"] not in EMPLOYMENT_TYPES:
-        raise BusinessRuleError(f"employment.type must be one of {EMPLOYMENT_TYPES}", code="VALIDATION_ERROR")
+    allowed = await employment_types()
+    if emp_section.get("type") and str(emp_section["type"]).lower() not in allowed:
+        raise BusinessRuleError(f"employment.type must be one of {allowed}", code="VALIDATION_ERROR")
     fac = await db.facilities.find_one({"_id": emp_section.get("facility_id"), "active": True})
     if emp_section.get("facility_id") and not fac:
         raise BusinessRuleError("Facility not found or inactive", code="VALIDATION_ERROR")
@@ -126,6 +140,13 @@ async def validate_employment(emp_section: dict, employee_id: str | None = None)
             raise BusinessRuleError("Department not found or inactive", code="VALIDATION_ERROR")
         if emp_section.get("facility_id") and dept["facility_id"] != emp_section["facility_id"]:
             raise BusinessRuleError("Department does not belong to the selected facility", code="VALIDATION_ERROR")
+    if emp_section.get("sub_department_id"):
+        sub = await db.departments.find_one({"_id": emp_section["sub_department_id"], "active": True}, {"parent_department_id": 1})
+        if not sub:
+            raise BusinessRuleError("Sub-department not found or inactive", code="VALIDATION_ERROR")
+        if not emp_section.get("department_id") or sub.get("parent_department_id") != emp_section["department_id"]:
+            raise BusinessRuleError("Sub-department must be a sub-department of the selected department",
+                                    code="INVALID_SUB_DEPARTMENT")
     for field, coll in (("designation_id", db.designations), ("grade_id", db.grades)):
         if emp_section.get(field) and not await coll.find_one({"_id": emp_section[field], "active": True}):
             raise BusinessRuleError(f"{field} not found or inactive", code="VALIDATION_ERROR")
@@ -170,6 +191,107 @@ async def write_history(employee_id: str, event_type: str, before, after, effect
     await db.employee_history.insert_one({"_id": new_id(), "employee_id": employee_id, "event_type": event_type,
                                           "from": before, "to": after, "effective_date": str(effective_date) if effective_date else None,
                                           "reason": reason, "actor_id": actor_id, "timestamp": utcnow()}, session=session)
+
+
+# ---- manual employee codes, extra fields, creation ----------------------------------
+
+async def code_taken(code: str, exclude_id: str | None = None) -> bool:
+    """Employee codes are unique ignoring case (EMP-1 and emp-1 are the same code)."""
+    filt: dict = {"employee_code": {"$regex": f"^{re.escape(code)}$", "$options": "i"}}
+    if exclude_id:
+        filt["_id"] = {"$ne": exclude_id}
+    return bool(await db.employees.find_one(filt, {"_id": 1}))
+
+
+async def validate_employee_code(code: str, exclude_id: str | None = None) -> str:
+    code = code.strip()
+    if not re.fullmatch(EMPLOYEE_CODE_RE, code):
+        raise BusinessRuleError("Employee code must be 2-30 characters: letters, digits, '/', '_' or '-', "
+                                "starting with a letter or digit", code="INVALID_EMPLOYEE_CODE")
+    if await code_taken(code, exclude_id):
+        raise Conflict(f"Employee code {code} is already used by another employee", code="DUPLICATE_EMPLOYEE_CODE")
+    return code
+
+
+def clean_identity_patch(values: dict) -> dict:
+    if "marital_status" in values:
+        try:
+            values["marital_status"] = normalize_marital_status(values["marital_status"])
+        except ValueError as exc:
+            raise BusinessRuleError(str(exc), code="VALIDATION_ERROR") from exc
+    for f in ("father_name", "mother_name"):
+        if f in values:
+            v = values[f]
+            v = (str(v).strip() or None) if v is not None else None
+            if v and len(v) > 120:
+                raise BusinessRuleError(f"identity.{f} is too long (max 120)", code="VALIDATION_ERROR")
+            values[f] = v
+    return values
+
+
+def clean_employment_patch(values: dict) -> dict:
+    """Type-check the descriptive employment fields of a PATCH (others are validated by validate_employment)."""
+    if "reports_view" in values and values["reports_view"] is None:
+        values["reports_view"] = False
+    extra = {k: values[k] for k in NONCORE_EMPLOYMENT_FIELDS if k in values}
+    if not extra:
+        return values
+    base = {"facility_id": "x", "department_id": "x", "designation_id": "x", "grade_id": "x", "type": "x", "doj": "2000-01-01"}
+    try:
+        checked = EmploymentIn.model_validate({**base, **extra}).model_dump(mode="json", include=set(extra))
+    except ValidationError as exc:
+        raise BusinessRuleError("Invalid employment values", code="VALIDATION_ERROR",
+                                details=[{"loc": ["employment", *e["loc"]], "msg": e["msg"]} for e in exc.errors()]) from exc
+    return {**values, **checked}
+
+
+async def employee_categories() -> list[str]:
+    used = await db.employees.distinct("employment.category")
+    seen = {c.lower() for c in DEFAULT_EMPLOYEE_CATEGORIES}
+    extra = sorted({str(c).strip() for c in used if c and str(c).strip() and str(c).strip().lower() not in seen}, key=str.lower)
+    return [*DEFAULT_EMPLOYEE_CATEGORIES, *extra]
+
+
+async def create_employee(body: EmployeeCreate, actor_id: str | None, *, ip: str | None = None,
+                          extra: dict | None = None) -> dict:
+    """Create a pre-boarding employee (duplicate guard, encryption, manual code check, history, audit, event).
+    Returns the stored document. `extra` adds top-level fields (e.g. a source reference)."""
+    from pymongo.errors import DuplicateKeyError
+
+    from app.core.tenancy import ensure_seat
+    await ensure_seat()
+    identity = body.identity.model_dump(mode="json")
+    contact = body.contact.model_dump(mode="json")
+    employment = body.employment.model_dump(mode="json")
+    statutory = body.statutory.model_dump(mode="json") if body.statutory else {}
+    manual_code = body.employee_code or employment.get("employee_code")
+    employment.pop("employee_code", None)
+    await validate_employment(employment)
+    code = await validate_employee_code(manual_code) if manual_code else None
+    _encrypt_inputs(identity, statutory)
+    candidates = await duplicate_check(identity, contact)
+    strong = [c for c in candidates if c["phone_match"]] or candidates
+    if strong and not body.override_duplicate_reason:
+        raise Conflict("Possible duplicate employee found (same name + DOB). Provide override_duplicate_reason to continue.",
+                       code="POSSIBLE_DUPLICATE", details={"candidates": strong})
+    emp = {"_id": new_id(), "employee_code": code, "identity": identity, "contact": contact, "employment": employment,
+           "clinical": body.clinical.model_dump(mode="json") if body.clinical else {}, "statutory": statutory,
+           "custom_fields": body.custom_fields, "lifecycle_state": "pre_boarding", "is_active_identity": True,
+           "separation": {}, "rehire_of": body.rehire_of, "version": 1, "created_at": utcnow(), "created_by": actor_id,
+           "updated_at": utcnow(), "updated_by": actor_id, **(extra or {})}
+    if code:
+        emp["employee_code_manual"] = True
+    try:
+        await db.employees.insert_one(emp)
+    except DuplicateKeyError as exc:
+        if "employee_code" in str(exc):
+            raise Conflict(f"Employee code {code} is already used by another employee", code="DUPLICATE_EMPLOYEE_CODE") from exc
+        raise Conflict("An employee with this national ID already exists", code="DUPLICATE_IDENTITY") from exc
+    await write_history(emp["_id"], "created", None, "pre_boarding", employment["doj"], actor_id)
+    await audit("employee.create", "employee", emp["_id"], actor_id=actor_id, after=emp, ip=ip,
+                meta={"duplicate_override": body.override_duplicate_reason} if body.override_duplicate_reason else None)
+    await publish("employee.created", {"employee_id": emp["_id"]})
+    return emp
 
 
 # ---- activation -------------------------------------------------------------------
@@ -266,16 +388,41 @@ async def user_names(user_ids) -> dict[str, str]:
     return {u["_id"]: (briefs.get(u.get("employee_id")) or {}).get("name") or u.get("display_name") or u.get("email", "") for u in users}
 
 
+async def _code_from_settings(emp: dict, cfg: dict, fac_code: str, session=None) -> str:
+    """Company Settings > Employee > Emp ID Auto Generation: {pattern, padding, next_seq}.
+    Tokens: {FACILITY} {SEQ} {YEAR} {DEPT} {TYPE}. One company-wide counter, never below next_seq."""
+    pattern = str(cfg.get("pattern") or "{FACILITY}-{SEQ}")
+    width = max(1, min(int(cfg.get("padding") or 4), 10))
+    start = max(1, int(cfg.get("next_seq") or 1))
+    await db.counters.update_one({"_id": "empcode:settings"}, {"$max": {"seq": start - 1}}, upsert=True, session=session)
+    dept = await db.departments.find_one({"_id": emp["employment"].get("department_id")}, {"code": 1}) \
+        if emp["employment"].get("department_id") else None
+    etype = (emp["employment"].get("type") or "EMP")[:3].upper()
+    year = str(emp["employment"].get("doj") or today_local().isoformat())[:4]
+    while True:
+        seq = await next_seq("empcode:settings", session=session)
+        code = (pattern.replace("{FACILITY}", fac_code).replace("{YEAR}", year).replace("{DEPT}", (dept or {}).get("code") or "GEN")
+                .replace("{TYPE}", etype).replace("{SEQ}", str(seq).zfill(width)))
+        if "{SEQ}" not in pattern:
+            code = f"{code}{str(seq).zfill(width)}"
+        if not await code_taken(code):  # never reuse
+            await db.system_settings.update_one({"key": "employee_code"}, {"$set": {"value.next_seq": seq + 1}}, session=session)
+            return code
+
+
 async def generate_employee_code(emp: dict, session=None) -> str:
-    cfg = await policy.value("employee.code_pattern", employee=emp)
     fac = await db.facilities.find_one({"_id": emp["employment"]["facility_id"]}, {"code": 1})
     fac_code = (fac or {}).get("code", "EMP")
+    setting = await db.system_settings.find_one({"key": "employee_code"})
+    if setting and (setting.get("value") or {}).get("pattern") and (setting.get("value") or {}).get("auto", True):
+        return await _code_from_settings(emp, setting["value"], fac_code, session)
+    cfg = await policy.value("employee.code_pattern", employee=emp)
     seq_name = f"empcode:{fac_code}" if cfg.get("sequence") == "facility" else "empcode:group"
     while True:
         seq = await next_seq(seq_name, session=session)
         code = cfg.get("pattern", "{FACILITY}-{SEQ}").replace("{FACILITY}", fac_code).replace(
             "{SEQ}", str(seq).zfill(int(cfg.get("width", 4))))
-        if not await db.employees.find_one({"employee_code": code}, {"_id": 1}):  # never reuse
+        if not await code_taken(code):  # never reuse
             return code
 
 
@@ -332,6 +479,8 @@ async def _grant_default_roles(user_id: str, emp: dict, actor_id: str, session=N
     des = await db.designations.find_one({"_id": emp["employment"].get("designation_id")}, {"default_role_code": 1})
     if des and des.get("default_role_code"):
         codes.add(des["default_role_code"])
+    if default := await db.roles.find_one({"default_for_new_users": True}, {"code": 1}):   # Roles → "Default for new users?"
+        codes.add(default["code"])
     roles = await db.roles.find({"code": {"$in": list(codes)}, "active": True}).to_list(None)
     for r in roles:
         await db.user_roles.insert_one({"_id": new_id(), "user_id": user_id, "role_id": r["_id"], "assigned_by": actor_id,
@@ -390,6 +539,9 @@ async def apply_transition(employee_id: str, action: str, data: dict, actor_id: 
         await validate_employment({"designation_id": None, "grade_id": None, **new_emp}, employee_id)
         before.update({k: employment.get(k) for k in new_emp})
         sets.update({f"employment.{k}": v for k, v in new_emp.items()})
+        if new_emp["department_id"] != employment.get("department_id") and employment.get("sub_department_id"):
+            before["sub_department_id"] = employment["sub_department_id"]
+            sets["employment.sub_department_id"] = None   # sub-department belongs to the old department
     elif action == "promote":
         new_emp = {k: data.get(k) or employment.get(k) for k in ("designation_id", "grade_id")}
         await validate_employment(new_emp, employee_id)

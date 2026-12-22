@@ -118,13 +118,13 @@ class ModePolicyIn(BaseModel):
     allowed_sources: list[str]
     on_failure: str = Field(..., pattern="^(reject|flag|accept)$")
     home_day_on_failure: str | None = Field(None, pattern="^(reject|flag|accept)$")
-    require_selfie: bool = False
+    require_selfie: bool | None = Field(None, description="Deprecated: ignored (no photos / biometric data at punch)")
 
 
 @router.get("/work-modes")
 async def list_mode_policies(_: Principal = Depends(get_principal)):
     stored = {d["mode"]: d for d in await db.work_mode_policies.find({"active": True}).to_list(None)}
-    return {m: {**svc.DEFAULT_MODE_POLICY[m], **{k: v for k, v in stored.get(m, {}).items() if k not in ("_id",)}} for m in svc.WORK_MODES}
+    return {m: {**svc.DEFAULT_MODE_POLICY[m], **{k: v for k, v in stored.get(m, {}).items() if k not in ("_id", "require_selfie")}} for m in svc.WORK_MODES}
 
 
 @router.post("/work-modes", summary="Override the default policy for a work mode")
@@ -132,7 +132,7 @@ async def set_mode_policy(body: ModePolicyIn, request: Request, p: Principal = D
     if set(body.allowed_sources) - set(svc.SOURCES):
         raise BusinessRuleError(f"allowed_sources must be within {svc.SOURCES}", code="VALIDATION_ERROR")
     await db.work_mode_policies.update_many({"mode": body.mode}, {"$set": {"active": False}})
-    doc = stamp_new({"_id": new_id(), **body.model_dump(), "active": True}, p.user_id)
+    doc = stamp_new({"_id": new_id(), **body.model_dump(exclude={"require_selfie"}), "active": True}, p.user_id)
     await db.work_mode_policies.insert_one(doc)
     await audit("workmode.policy", "work_mode_policy", doc["_id"], actor_id=p.user_id, after=doc, ip=client_ip(request))
     return out(doc)
@@ -190,7 +190,7 @@ class PunchIn(BaseModel):
     lng: float | None = Field(None, ge=-180, le=180)
     accuracy_m: float | None = Field(None, ge=0)
     mock_location: bool = False
-    selfie_file_id: str | None = None
+    selfie_file_id: str | None = Field(None, description="Deprecated: accepted from old clients and ignored (no photos are stored)")
     device_id: str | None = None
 
 
@@ -209,8 +209,7 @@ async def punch(body: PunchIn, request: Request, p: Principal = Depends(require(
         ts = ts.replace(tzinfo=dt.timezone.utc)
     ev = await svc.record_punch(emp, direction=body.direction, source=body.source, timestamp=ts,
                                 geo=svc.GeoFix(body.lat, body.lng, body.accuracy_m, body.mock_location),
-                                client_punch_id=body.client_punch_id,
-                                selfie_file_id=body.selfie_file_id, device_id=body.device_id, ip=client_ip(request))
+                                client_punch_id=body.client_punch_id, device_id=body.device_id, ip=client_ip(request))
     res = (await views.events_view([ev]))[0]
     res["duplicate"] = ev.get("duplicate", False)
     res["distance_m"] = ev.get("distance_m")

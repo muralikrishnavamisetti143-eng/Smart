@@ -106,6 +106,8 @@ async def _login_here(ident: str, password: str, company: dict, *, ip: str | Non
     generic = Unauthorized("Invalid email or password", code="invalid_credentials")
     if not user:
         raise generic
+    if user.get("status") == "pending":
+        raise Unauthorized("Set your password with the link in your invitation email first.", code="account_pending")
     if user.get("status") != "active":
         raise Unauthorized("Account is deactivated", code="account_inactive")
     locked_until = user.get("locked_until")
@@ -268,6 +270,54 @@ async def _reset_here(email: str, otp: str, new: str, ip: str | None) -> None:
                                                               "password_changed_at": utcnow(), "failed_logins": 0, "locked_until": None}})
     await revoke_all_sessions(user["_id"], ip=ip)
     await audit("auth.reset_password", "user", user["_id"], actor_id=user["_id"], ip=ip)
+
+
+# ---- invitations (created by Company Admin → Users → Invite) ---------------------------------------
+async def _invite_company(token: str) -> dict:
+    prefix = token.split(".", 1)[0] if "." in token else None
+    try:
+        return await _company_or_default(prefix)
+    except Unauthorized as exc:
+        raise Unauthorized("This invitation link is invalid or has been withdrawn.", code="invite_invalid") from exc
+
+
+async def _pending_invite(token: str) -> tuple[dict, dict]:
+    inv = await db.user_invites.find_one({"token_hash": sha256(token)})
+    invalid = Unauthorized("This invitation link is invalid or has been withdrawn.", code="invite_invalid")
+    if not inv or inv.get("status") != "pending":
+        raise invalid
+    user = await db.users.find_one({"_id": inv["user_id"]})
+    if not user or user.get("status") != "pending":
+        raise invalid
+    if inv["expires_at"] <= utcnow():
+        raise Unauthorized("This invitation has expired. Ask your administrator to send a new one.", code="invite_expired")
+    return inv, user
+
+
+async def invite_info(token: str) -> dict:
+    """What the set-password page shows before the password is chosen."""
+    company = await _invite_company(token)
+    with use_company(company):
+        inv, user = await _pending_invite(token)
+        return {"email": user["email"], "name": inv.get("name") or user.get("display_name"), "expires_at": inv["expires_at"],
+                "company": {"code": company.get("code"), "name": company.get("name")}}
+
+
+async def accept_invite(token: str, password: str, ip: str | None) -> dict:
+    """First password for an invited login: the account becomes active and the link is spent."""
+    company = await _invite_company(token)
+    with use_company(company):
+        inv, user = await _pending_invite(token)
+        validate_password_policy(password)
+        now = utcnow()
+        res = await db.users.update_one({"_id": user["_id"], "status": "pending"}, {"$set": {
+            "password_hash": hash_password(password), "must_change_password": False, "status": "active",
+            "password_changed_at": now, "activated_at": now, "failed_logins": 0, "locked_until": None}})
+        if not res.modified_count:
+            raise Unauthorized("This invitation link is invalid or has been withdrawn.", code="invite_invalid")
+        await db.user_invites.update_one({"_id": inv["_id"]}, {"$set": {"status": "accepted", "accepted_at": now}})
+        await audit("auth.accept_invite", "user", user["_id"], actor_id=user["_id"], ip=ip)
+        return {"ok": True, "email": user["email"], "company_code": company.get("code")}
 
 
 async def me(user_id: str) -> dict:

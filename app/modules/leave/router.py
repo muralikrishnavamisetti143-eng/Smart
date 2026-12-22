@@ -15,8 +15,7 @@ from app.core.errors import BusinessRuleError, Conflict, Forbidden
 from app.core.pagination import PageParams, page_params, paginate
 from app.core.rbac import Principal
 from app.core.utils import clean, new_id, out, outs, today_local, utcnow
-from app.modules.core_hr.schemas import EMPLOYMENT_TYPES
-from app.modules.core_hr.service import employee_brief, get_employee
+from app.modules.core_hr.service import employee_brief, employment_types, get_employee
 from app.modules.leave import service as svc
 from app.shared.audit import audit
 
@@ -47,6 +46,7 @@ class LeaveTypeIn(BaseModel):
     half_day_allowed: bool = True
     sensitive: bool = Field(False, description="Medical/sensitive: reason hidden from non-HR approvers per policy")
     is_comp_off: bool = False
+    planned: bool = Field(True, description="Planned leave (applied in advance); unplanned leave uses the monthly allowance")
     facility_scope: list[str] = Field(default_factory=list, description="Facilities where offered (empty = all)")
     description: str | None = None
     color: str | None = Field(None, max_length=20, description="UI colour token (display only)")
@@ -58,6 +58,7 @@ class LeaveTypePatch(BaseModel):
     encashable: bool | None = None
     half_day_allowed: bool | None = None
     sensitive: bool | None = None
+    planned: bool | None = None
     facility_scope: list[str] | None = None
     description: str | None = None
     color: str | None = Field(None, max_length=20)
@@ -158,8 +159,9 @@ async def _validate_policy(body: PolicyIn) -> None:
     for g in body.eligibility.grades + list(body.entitlement_overrides.get("grade", {}).keys()):
         if not await db.grades.find_one({"_id": g}):
             errs.append(f"Unknown grade {g}")
+    allowed_types = await employment_types()
     for et in body.eligibility.employment_types + list(body.entitlement_overrides.get("employment_type", {}).keys()):
-        if et not in EMPLOYMENT_TYPES:
+        if et.lower() not in allowed_types:
             errs.append(f"Unknown employment type {et}")
     if body.encashment.enabled:
         if not t.get("encashable"):

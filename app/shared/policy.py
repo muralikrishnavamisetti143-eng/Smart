@@ -32,7 +32,14 @@ DEFAULTS: dict[str, dict[str, Any]] = {
                          "early_out_grace_minutes": 10, "dedupe_window_seconds": 120, "max_gps_accuracy_m": 100,
                          "out_of_fence_action": "flag", "mock_location_action": "reject",
                          "overtime_requires_approval": True, "night_window": {"start": "22:00", "end": "06:00"},
-                         "coordinate_retention_days": 90, "regularization_monthly_cap": 5},
+                         "coordinate_retention_days": 90, "regularization_monthly_cap": 5,
+                         # Attendance Timings screen: company default shift (used when an employee has no roster
+                         # entry and no own shift) and the hours-based day rules (off = legacy behaviour:
+                         # anything below half_day_minutes is a half day)
+                         "default_shift_code": None, "hour_rules": False, "absent_below_minutes": 180,
+                         "mark_late": True, "mark_early_out": True},
+    # Monthly Attendance: unplanned / unpaid-planned leave days allowed per month before they become loss of pay
+    "attendance.monthly_leaves": {"count": 1},
     # Shifts / fatigue
     "roster.fatigue": {"min_rest_hours": 11, "max_consecutive_nights": 3, "max_weekly_hours": 60,
                        "max_consecutive_days": 6},

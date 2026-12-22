@@ -151,7 +151,21 @@ async def company_view(c: dict, *, gst_percent: str) -> dict:
             "contact": c.get("contact") or {}, "branding": c.get("branding") or {}, "modules": c.get("modules") or [], "created_at": c["created_at"],
             "admin_email": c.get("admin_email"), "version": c.get("version", 1), "subscription_state": subscription_state(c),
             "subscription": {**sub, "amount": subscription_amount(sub, gst_percent)},
-            "employees": {"limit": limit, "used": used, "available": None if limit is None else max(limit - used, 0)}}
+            "employees": {"limit": limit, "used": used, "available": None if limit is None else max(limit - used, 0)},
+            "domain": {k: (c.get("domain") or {}).get(k) for k in ("domain", "subdomain", "status")},
+            "support_access": _support_state(c)}
+
+
+def _support_state(c: dict) -> dict:
+    """Support access the company granted the provider (shown on the provider's company page)."""
+    import datetime as _dt
+    s = c.get("support_access") or {}
+    until = s.get("until")
+    if until and until.tzinfo is None:
+        until = until.replace(tzinfo=_dt.UTC)
+    active = bool(s.get("enabled") and until and until > utcnow())
+    return {"enabled": active, "until": until if active else None, "reason": s.get("reason") if active else None,
+            "granted_by": s.get("granted_by") if active else None}
 
 
 # ---- provisioning -------------------------------------------------------------------------------

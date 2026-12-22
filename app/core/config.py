@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     CORS_ORIGINS: str = ""
     ORG_TIMEZONE: str = "Asia/Kolkata"
     DEFAULT_CURRENCY: str = "INR"
+    # Custom domains: companies get <subdomain>.<APP_BASE_DOMAIN>; their own domain must CNAME to APP_CNAME_TARGET
+    APP_BASE_DOMAIN: str = "hrms.example.com"
+    APP_CNAME_TARGET: str = "app.hrms.example.com"
 
     MONGO_URI: str = "mongodb://localhost:27017"
     MONGO_DB: str = "hospital_hrms"

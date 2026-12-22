@@ -133,7 +133,7 @@ def _person(n: int, first: str, last: str) -> dict:
     return {
         "dob": f"19{80 + (n % 18)}-{(n % 12) + 1:02d}-{(n % 27) + 1:02d}",
         "blood_group": ["A+", "B+", "O+", "AB+", "O-", "A-"][n % 6],
-        "marital_status": "single" if n % 3 == 0 else "married",
+        "marital_status": "unmarried" if n % 3 == 0 else "married",
         "national_id": f"5{n:03d}0000" + str(1000 + n * 37)[-4:],
         "work_email": f"{first.lower()}.{last.lower()}@cityhospital.example",
         "personal_email": f"{first.lower()}{n}@mail.example",

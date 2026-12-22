@@ -39,7 +39,7 @@ register_indexes("roster_assignments", [
 register_indexes("swap_requests", [IndexModel([("status", ASCENDING), ("department_id", ASCENDING)])])
 register_indexes("open_shifts", [IndexModel([("status", ASCENDING), ("department_id", ASCENDING)])])
 
-SHIFT_TYPES = {"morning", "general", "evening", "night", "split", "twelve_hour", "on_call", "half_day"}
+SHIFT_TYPES = {"morning", "general", "evening", "night", "split", "twelve_hour", "on_call", "half_day", "flexible"}
 
 
 def _dept_access(p: Principal, perm: str, department_id: str) -> None:
@@ -96,6 +96,11 @@ class ShiftIn(BaseModel):
     color: str | None = None
     breaks: list[dict] = Field(default_factory=list, description="Informational break list [{label, minutes, paid}]; "
                                                                  "break_minutes (unpaid) is what is deducted")
+    description: str | None = Field(None, max_length=300)
+    # flexible shifts: the block is the window people may work in; they must start by
+    # `flex_latest_start` and work at least `min_work_minutes` (late / short-hours are judged on these)
+    flex_latest_start: str | None = Field(None, pattern=r"^\d{2}:\d{2}$")
+    min_work_minutes: int | None = Field(None, ge=1, le=24 * 60)
 
 
 def _shift_data(body: ShiftIn) -> dict:
@@ -103,6 +108,20 @@ def _shift_data(body: ShiftIn) -> dict:
         raise BusinessRuleError(f"type must be one of {sorted(SHIFT_TYPES)}", code="VALIDATION_ERROR")
     data = body.model_dump()
     engine.validate_shift_definition(data)
+    if body.type == "flexible":
+        if not body.min_work_minutes:
+            raise BusinessRuleError("A flexible shift needs the minimum hours to work", code="VALIDATION_ERROR")
+        win = engine.shift_windows(data, "2026-01-05")
+        span = engine.window_minutes(win) - body.break_minutes
+        if body.min_work_minutes > span:
+            raise BusinessRuleError("Minimum hours are longer than the flexible window", code="VALIDATION_ERROR")
+        if body.flex_latest_start:
+            latest = engine.shift_windows({"blocks": [{"start": data["blocks"][0]["start"], "end": body.flex_latest_start}]}, "2026-01-05")
+            if engine.window_minutes(latest) + body.min_work_minutes > engine.window_minutes(win):
+                raise BusinessRuleError("Starting at the latest start time leaves too little time to work the minimum hours",
+                                        code="VALIDATION_ERROR")
+    else:
+        data["flex_latest_start"] = data["min_work_minutes"] = None
     wins = engine.shift_windows(data, "2026-01-05")
     data["crosses_midnight"] = wins[-1][1].date() > wins[0][0].date()
     data["duration_minutes"] = engine.window_minutes(wins)
@@ -115,7 +134,12 @@ async def list_shifts(facility_id: str | None = None, active: bool | None = True
     filt = {} if include_inactive else clean({"active": active})
     if facility_id:
         filt["facility_id"] = {"$in": [facility_id, None]}
-    return outs(await db.shifts.find(filt).sort([("code", 1), ("effective_from", -1)]).to_list(None))
+    rows = outs(await db.shifts.find(filt).sort([("code", 1), ("effective_from", -1)]).to_list(None))
+    counts = {r["_id"]: r["n"] for r in await (await db.employee_shifts.aggregate(
+        [{"$match": {"mode": "fixed"}}, {"$group": {"_id": "$shift_code", "n": {"$sum": 1}}}])).to_list(None)}
+    for r in rows:
+        r["employee_count"] = counts.get(r["code"], 0)
+    return rows
 
 
 @router.post("/shifts", status_code=201, summary="Create a shift (or a new effective-dated version of a code)")
@@ -134,7 +158,8 @@ async def create_shift(body: ShiftIn, request: Request, p: Principal = Depends(r
 
 
 TIMING_FIELDS = {"type", "blocks", "grace_minutes", "early_out_grace_minutes", "break_minutes", "ot_threshold_minutes",
-                 "night_window", "differentials", "breaks", "facility_id", "effective_from"}
+                 "night_window", "differentials", "breaks", "facility_id", "effective_from", "flex_latest_start",
+                 "min_work_minutes"}
 
 
 @router.patch("/shifts/{shift_id}", summary="Rename/deactivate; timing changes create a new effective-dated version "
@@ -156,7 +181,7 @@ async def update_shift(shift_id: str, body: dict[str, Any], request: Request, p:
         if "active" in body:
             changes["active"] = bool(body["active"])
     else:
-        changes = {k: v for k, v in body.items() if k in {"name", "active", "color", "department_ids"}}
+        changes = {k: v for k, v in body.items() if k in {"name", "active", "color", "department_ids", "description"}}
     doc = await update_versioned(db.shifts, shift_id, changes, p.user_id)
     await audit("shift.update", "shift", shift_id, actor_id=p.user_id, before=before, after=doc, ip=client_ip(request))
     return out(doc)
@@ -280,6 +305,7 @@ class RotationIn(BaseModel):
     sequence: list[str] = Field(..., min_length=1, description='Shift codes per day; "OFF" for weekly-off, e.g. ["M","M","E","E","N","N","OFF"]')
     department_ids: list[str] = Field(default_factory=list)
     description: str | None = None
+    unit: str = Field("day", pattern="^(day|week)$", description="Each sequence entry lasts one day, or one whole week")
 
 
 class RotationPatch(BaseModel):
@@ -287,6 +313,7 @@ class RotationPatch(BaseModel):
     sequence: list[str] | None = Field(None, min_length=1)
     department_ids: list[str] | None = None
     description: str | None = None
+    unit: str | None = Field(None, pattern="^(day|week)$")
 
 
 @router.get("/rotation-patterns")
@@ -594,14 +621,15 @@ async def _plan(roster: dict, body: GenerateIn, p: Principal, replaced: list[dic
     if body.mode == "rotation":
         pattern = await get_or_404(db.rotation_patterns, body.pattern_id or "", "Rotation pattern")
         seq = pattern["sequence"]
-        explanations.append(f"Rotation '{pattern['name']}' ({len(seq)}-day cycle) applied to {len(emps)} staff, "
-                            f"staggered by one step per person so each day is covered.")
+        step = 7 if pattern.get("unit") == "week" else 1
+        explanations.append(f"Rotation '{pattern['name']}' ({len(seq)}-{'week' if step == 7 else 'day'} cycle) applied to "
+                            f"{len(emps)} staff, staggered by one step per person so each day is covered.")
         for idx, emp in enumerate(emps):
             offset = body.offsets.get(emp["_id"], idx)
             for di, ds in enumerate(dates):
                 if (emp["_id"], ds) in occupied:
                     continue
-                code = seq[(di + offset) % len(seq)]
+                code = seq[(di // step + offset) % len(seq)]
                 if code == "OFF":
                     created.append({"_id": new_id(), "roster_id": roster_id, "employee_id": emp["_id"], "department_id": roster["department_id"],
                                     "facility_id": roster["facility_id"], "date": ds, "type": "off", "shift_code": "OFF",

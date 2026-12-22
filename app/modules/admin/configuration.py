@@ -597,6 +597,13 @@ MERGE_FIELDS: list[dict[str, str]] = [
         ("offer.expiry_date", "Offer valid until", "15 Dec 2026", "Recruitment"),
         ("candidate.name", "Candidate name", "Anjali Menon", "Recruitment"),
         ("separation.last_working_day", "Last working day", "31 Jan 2027", "Separation"),
+        ("letter.effective_date", "Effective date", "01 Jan 2027", "HR letter"),
+        ("letter.new_designation", "New designation", "Senior Staff Nurse", "HR letter"),
+        ("letter.old_ctc", "Current CTC", "₹6,00,000 per annum", "HR letter"),
+        ("letter.new_ctc", "Revised CTC", "₹6,60,000 per annum", "HR letter"),
+        ("letter.reason", "Reason / details", "repeated late arrival in November", "HR letter"),
+        ("letter.last_working_day", "Last working day", "31 Jan 2027", "HR letter"),
+        ("letter.reference", "Letter reference no.", "HR/2026/0042", "HR letter"),
         ("org.name", "Organisation name", "City General Hospital Group", "Organisation"),
         ("org.hr_email", "HR email", "hr@hospital.example", "Organisation"),
         ("today", "Today's date", "01 Dec 2026", "Organisation"),
@@ -611,7 +618,10 @@ TEMPLATE_EVENTS: list[dict[str, str]] = [
         ("user.welcome", "New user account", "Security"), ("user.password_reset_admin", "Password reset by admin", "Security"),
     ]]
 DOC_TYPES = {"offer": "offer_letter", "appointment": "appointment_letter", "experience": "experience_certificate",
-             "relieving": "relieving_letter", "contract": "contract", "certificate": "certificate", "payslip": "payslip"}
+             "relieving": "relieving_letter", "contract": "contract", "certificate": "certificate", "payslip": "payslip",
+             # HR Letters (Company Settings > HR Letters)
+             "increment": "increment_letter", "promotion": "promotion_letter", "warning": "warning_letter",
+             "termination": "termination_letter", "other_letter": "other_letter"}
 _DOC_TYPES_REV = {v: k for k, v in DOC_TYPES.items()}
 _KNOWN_FIELDS = {f["key"] for f in MERGE_FIELDS}
 

@@ -14,8 +14,9 @@ from app.modules.core_hr.service import employee_brief
 # event fields safe for list/detail views (never raw coordinates)
 EVENT_VIEW_FIELDS = ("_id", "employee_id", "work_date", "timestamp", "direction", "source", "mode", "inside_fence",
                      "validation", "flags", "review_status", "review_reason", "reviewed_at", "fence_id", "accuracy_m",
-                     "distance_m", "device_id", "client_punch_id", "mock_flag")
-REASON_FLAGS = ("OUTSIDE_GEOFENCE", "LOW_ACCURACY", "CLOCK_SKEW", "WEB_NO_LOCATION", "MOCK_LOCATION")
+                     "distance_m", "device_id", "client_punch_id", "mock_flag", "auto", "auto_reason",
+                     "geo_policy_id", "geo_policy_version")
+REASON_FLAGS = ("OUTSIDE_GEOFENCE", "LOW_ACCURACY", "CLOCK_SKEW", "WEB_NO_LOCATION", "MOCK_LOCATION", "AUTO_PUNCH_OUT")
 
 
 def _hm(t: dt.datetime | None) -> str:

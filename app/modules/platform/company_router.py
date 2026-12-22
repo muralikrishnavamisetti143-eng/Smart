@@ -103,6 +103,8 @@ async def request_seats(body: SeatRequest, request: Request, p: Principal = Depe
 class ProfileIn(BaseModel):
     name: str | None = Field(None, min_length=2, max_length=120)
     color: str | None = Field(None, pattern=r"^#[0-9a-fA-F]{6}$")
+    secondary_color: str | None = Field(None, pattern=r"^#[0-9a-fA-F]{6}$")
+    app_name: str | None = Field(None, max_length=40, description="Name shown in the portal instead of the product name ('' = default)")
     logo: str | None = Field(None, max_length=280_000, description="data:image/png|jpeg;base64,... (max 200 KB) or empty to remove")
 
     @field_validator("logo")
@@ -127,7 +129,10 @@ class ProfileIn(BaseModel):
 @router.put("/profile")
 async def update_profile(body: ProfileIn, request: Request, p: Principal = Depends(require("settings.manage"))):
     c = await refresh_current()
-    sets = clean({"name": body.name, "branding.color": body.color, "branding.logo": body.logo})
+    sets = clean({"name": body.name, "branding.color": body.color, "branding.logo": body.logo,
+                  "branding.secondary_color": body.secondary_color})
+    if body.app_name is not None:
+        sets["branding.app_name"] = body.app_name.strip() or None
     if sets:
         await platform_db().companies.update_one({"_id": c["_id"]}, {"$set": sets | {"updated_at": utcnow()}, "$inc": {"version": 1}})
     if body.name:
@@ -203,3 +208,131 @@ async def usage(_: Principal = Depends(require("employee.create"))):
     limit = (await refresh_current())["subscription"].get("employee_limit")
     used = await seats_used()
     return {"limit": limit, "used": used, "available": None if limit is None else max(limit - used, 0), "modules": sorted(enabled_modules(await access_rules()))}
+
+
+# ---- custom domain ------------------------------------------------------------------------------------------
+_HOST = r"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$"
+_SUB = r"^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$"
+_RESERVED_SUBS = {"www", "app", "api", "admin", "mail", "platform", "support", "static", "assets"}
+
+
+class DomainIn(BaseModel):
+    domain: str | None = Field(None, max_length=253, description="Own domain, e.g. hr.yourcompany.com ('' = remove)")
+    subdomain: str | None = Field(None, max_length=32, description="<subdomain>.<APP_BASE_DOMAIN> ('' = remove)")
+
+
+def _domain_view(c: dict) -> dict:
+    from app.core.config import settings
+    d = c.get("domain") or {}
+    host = d.get("domain")
+    return {"domain": host, "subdomain": d.get("subdomain"), "status": d.get("status") or ("not_set" if not host else "pending"),
+            "verified_at": d.get("verified_at"), "last_check": d.get("last_check"), "last_error": d.get("last_error"),
+            "base_domain": settings.APP_BASE_DOMAIN,
+            "subdomain_url": f"{d['subdomain']}.{settings.APP_BASE_DOMAIN}" if d.get("subdomain") else None,
+            "records": [{"type": "CNAME", "name": host, "value": settings.APP_CNAME_TARGET},
+                        {"type": "TXT", "name": f"_hrms-verify.{host}", "value": d.get("token")}] if host else []}
+
+
+@router.get("/domain", summary="Custom domain and subdomain of the company portal")
+async def get_domain(_: Principal = Depends(require("settings.manage"))):
+    return _domain_view(await refresh_current())
+
+
+@router.put("/domain", summary="Set the own domain (needs DNS verification) and/or the subdomain (works at once)")
+async def put_domain(body: DomainIn, request: Request, p: Principal = Depends(require("settings.manage"))):
+    import secrets
+    c = await refresh_current()
+    cur = dict(c.get("domain") or {})
+    if body.domain is not None:
+        host = body.domain.strip().lower().rstrip(".")
+        host = re.sub(r"^https?://", "", host).split("/")[0]
+        if host and not re.fullmatch(_HOST, host):
+            raise BusinessRuleError("Enter a domain like hr.yourcompany.com", code="VALIDATION_ERROR",
+                                    details={"field_errors": {"domain": "Not a valid domain"}})
+        from app.core.config import settings
+        if host and (host == settings.APP_BASE_DOMAIN or host.endswith("." + settings.APP_BASE_DOMAIN)):
+            raise BusinessRuleError("Use the subdomain field for addresses on our domain", code="VALIDATION_ERROR",
+                                    details={"field_errors": {"domain": "Use the subdomain field"}})
+        if host and await platform_db().companies.find_one({"domain.domain": host, "_id": {"$ne": c["_id"]}}):
+            raise Conflict("Another company already uses this domain", code="DOMAIN_TAKEN")
+        if host != cur.get("domain"):
+            cur.update({"domain": host or None, "status": "pending" if host else "not_set", "verified_at": None,
+                        "token": secrets.token_hex(16) if host else None, "last_check": None, "last_error": None})
+    if body.subdomain is not None:
+        sub = body.subdomain.strip().lower()
+        if sub and (not re.fullmatch(_SUB, sub) or sub in _RESERVED_SUBS):
+            raise BusinessRuleError("Use 2-32 letters, numbers or hyphens (some names are reserved)", code="VALIDATION_ERROR",
+                                    details={"field_errors": {"subdomain": "Not available"}})
+        if sub and await platform_db().companies.find_one({"domain.subdomain": sub, "_id": {"$ne": c["_id"]}}):
+            raise Conflict("This subdomain is already taken", code="SUBDOMAIN_TAKEN")
+        cur["subdomain"] = sub or None
+    await platform_db().companies.update_one({"_id": c["_id"]}, {"$set": {"domain": cur, "updated_at": utcnow()}})
+    await audit("company.domain.update", "company", c["_id"], actor_id=p.user_id,
+                after={"domain": cur.get("domain"), "subdomain": cur.get("subdomain")}, ip=client_ip(request))
+    return _domain_view(await refresh_current())
+
+
+@router.post("/domain/verify", summary="Check the DNS TXT record and mark the domain verified")
+async def verify_domain(request: Request, p: Principal = Depends(require("settings.manage"))):
+    import asyncio
+
+    import dns.exception
+    import dns.resolver
+    c = await refresh_current()
+    d = dict(c.get("domain") or {})
+    if not d.get("domain"):
+        raise BusinessRuleError("Enter a domain first", code="VALIDATION_ERROR")
+
+    def lookup() -> list[str]:
+        ans = dns.resolver.resolve(f"_hrms-verify.{d['domain']}", "TXT", lifetime=5)
+        return [b"".join(r.strings).decode(errors="ignore") for r in ans]
+    try:
+        values = await asyncio.to_thread(lookup)
+        ok, err = d.get("token") in values, None if d.get("token") in values else "The TXT record was found but its value does not match"
+    except (dns.exception.DNSException, OSError):
+        ok, err = False, "The TXT record was not found yet. DNS changes can take up to a few hours."
+    d.update({"status": "verified" if ok else "pending", "last_check": utcnow(), "last_error": err,
+              "verified_at": utcnow() if ok else None})
+    await platform_db().companies.update_one({"_id": c["_id"]}, {"$set": {"domain": d}})
+    await audit("company.domain.verify", "company", c["_id"], actor_id=p.user_id, after={"domain": d["domain"], "ok": ok}, ip=client_ip(request))
+    return _domain_view(await refresh_current())
+
+
+# ---- support access ---------------------------------------------------------------------------------------
+class SupportAccessIn(BaseModel):
+    enabled: bool
+    days: int = Field(3, ge=1, le=30, description="Access ends automatically after this many days")
+    reason: str | None = Field(None, max_length=300)
+
+
+def _support_view(c: dict) -> dict:
+    import datetime as _dt
+    s = c.get("support_access") or {}
+    until = s.get("until")
+    if until and until.tzinfo is None:
+        until = until.replace(tzinfo=_dt.UTC)
+    active = bool(s.get("enabled") and until and until > utcnow())
+    return {"enabled": active, "until": until if active else None, "reason": s.get("reason") if active else None,
+            "granted_by": s.get("granted_by") if active else None, "granted_at": s.get("granted_at") if active else None,
+            "history": s.get("history", [])[-10:][::-1]}
+
+
+@router.get("/support-access", summary="Whether the provider's support team may look into this company")
+async def get_support_access(_: Principal = Depends(require("settings.manage"))):
+    return _support_view(await refresh_current())
+
+
+@router.put("/support-access", summary="Grant (for a limited time) or revoke support access")
+async def put_support_access(body: SupportAccessIn, request: Request, p: Principal = Depends(require("settings.manage"))):
+    import datetime as _dt
+    c = await refresh_current()
+    now = utcnow()
+    entry = {"action": "granted" if body.enabled else "revoked", "by": p.email, "at": now,
+             "days": body.days if body.enabled else None, "reason": body.reason}
+    sets = {"support_access.enabled": body.enabled, "support_access.until": now + _dt.timedelta(days=body.days) if body.enabled else None,
+            "support_access.reason": body.reason if body.enabled else None, "support_access.granted_by": p.email if body.enabled else None,
+            "support_access.granted_at": now if body.enabled else None}
+    await platform_db().companies.update_one({"_id": c["_id"]}, {"$set": sets, "$push": {"support_access.history": {"$each": [entry], "$slice": -50}}})
+    await audit("company.support_access." + entry["action"], "company", c["_id"], actor_id=p.user_id,
+                after={"days": entry["days"], "reason": body.reason}, ip=client_ip(request))
+    return _support_view(await refresh_current())

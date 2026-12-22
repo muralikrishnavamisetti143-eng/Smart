@@ -16,8 +16,9 @@ from app.core.pagination import PageParams, page_params, paginate
 from app.core.rbac import Principal
 from app.core.tenancy import ensure_seat
 from app.core.utils import new_id, out, outs, today_local, utcnow
-from app.modules.core_hr import service as svc
-from app.modules.core_hr.schemas import (EMPLOYED_STATES, ChangeRequestIn, EmployeeCreate, EmployeePatch, LifecycleIn)
+from app.modules.core_hr import parsing, service as svc
+from app.modules.core_hr.schemas import (EMPLOYED_STATES, NONCORE_EMPLOYMENT_FIELDS, ChangeRequestIn, EmployeeCreate, EmployeePatch,
+                                         LifecycleIn)
 from app.shared import idempotency, workflow as wf
 from app.shared.audit import audit
 from app.shared.events import publish
@@ -38,31 +39,34 @@ async def create_employee(body: EmployeeCreate, request: Request, p: Principal =
                           idempotency_key: str | None = Header(None)):
     if cached := await idempotency.get_cached(idempotency_key, p.user_id, "employees.create"):
         return cached
-    await ensure_seat()
-    identity = body.identity.model_dump(mode="json")
-    contact = body.contact.model_dump(mode="json")
-    employment = body.employment.model_dump(mode="json")
-    statutory = body.statutory.model_dump(mode="json") if body.statutory else {}
-    await svc.validate_employment(employment)
-    svc._encrypt_inputs(identity, statutory)
-    candidates = await svc.duplicate_check(identity, contact)
-    strong = [c for c in candidates if c["phone_match"]] or candidates
-    if strong and not body.override_duplicate_reason:
-        raise Conflict("Possible duplicate employee found (same name + DOB). Provide override_duplicate_reason to continue.",
-                       code="POSSIBLE_DUPLICATE", details={"candidates": strong})
-    emp = {"_id": new_id(), "employee_code": None, "identity": identity, "contact": contact, "employment": employment,
-           "clinical": body.clinical.model_dump(mode="json") if body.clinical else {}, "statutory": statutory,
-           "custom_fields": body.custom_fields, "lifecycle_state": "pre_boarding", "is_active_identity": True,
-           "separation": {}, "rehire_of": body.rehire_of, "version": 1, "created_at": utcnow(), "created_by": p.user_id,
-           "updated_at": utcnow(), "updated_by": p.user_id}
-    await db.employees.insert_one(emp)
-    await svc.write_history(emp["_id"], "created", None, "pre_boarding", employment["doj"], p.user_id)
-    await audit("employee.create", "employee", emp["_id"], actor_id=p.user_id, after=emp, ip=client_ip(request),
-                meta={"duplicate_override": body.override_duplicate_reason} if body.override_duplicate_reason else None)
-    await publish("employee.created", {"employee_id": emp["_id"]})
+    emp = await svc.create_employee(body, p.user_id, ip=client_ip(request))
     res = svc.serialize(emp, p, detail=True)
     await idempotency.store(idempotency_key, p.user_id, "employees.create", res)
     return res
+
+
+# ---- form helpers (declared before /employees/{employee_id}) ----------------------------
+_FORM_PERMS = ("employee.create", "employee.edit.core")   # HR form users (not self-service)
+
+
+@router.get("/employees/categories", summary="Employee category suggestions (defaults + values already in use)")
+async def employee_categories(_: Principal = Depends(require("employee.view", *_FORM_PERMS, any_of=True))):
+    return await svc.employee_categories()
+
+
+@router.post("/employees/parse-resume", summary="Pre-fill the New Employee form from a resume (pdf/doc/docx/txt ≤ 5 MB)")
+async def parse_resume(file: UploadFile = File(...), _: Principal = Depends(require(*_FORM_PERMS, any_of=True))):
+    raw = await file.read(parsing.MAX_BYTES + 1)
+    text = parsing.extract_text(raw, file.filename, file.content_type)
+    return parsing.parse_resume(text)
+
+
+@router.post("/employees/parse-card", summary="Read PAN / Aadhaar details from a text-based PDF or text file (no OCR)")
+async def parse_card(kind: str = Query(..., pattern="^(pan|aadhaar)$"), file: UploadFile = File(...),
+                     _: Principal = Depends(require(*_FORM_PERMS, any_of=True))):
+    raw = await file.read(parsing.MAX_BYTES + 1)
+    text = parsing.extract_text(raw, file.filename, file.content_type)
+    return parsing.parse_card(text, kind)   # the number goes back to the form only; it is encrypted when saved
 
 
 # ---- read -----------------------------------------------------------------------
@@ -139,8 +143,11 @@ async def employee_stats(p: Principal = Depends(require("employee.view"))):
         cr_filter = {"status": "pending", "employee_id": {"$in": ids}}
     else:
         cr_filter = {"status": "pending"}
+    total = sum(by.get(s, 0) for s in EMPLOYED_STATES)
     return {
-        "total": sum(by.get(s, 0) for s in EMPLOYED_STATES),
+        "total": total,
+        "active": total - by.get("on_notice", 0),          # employed and not serving notice
+        "exit_in_process": by.get("on_notice", 0), "draft": by.get("pre_boarding", 0),
         "clinical": await db.employees.count_documents(q({**employed, "employment.designation_id": {"$in": clinical_ids}})),
         "probation": by.get("probation", 0), "on_notice": by.get("on_notice", 0), "suspended": by.get("suspended", 0),
         "pre_boarding": by.get("pre_boarding", 0), "separated": by.get("separated", 0),
@@ -171,28 +178,58 @@ async def employee_history(employee_id: str, params: PageParams = Depends(page_p
 async def update_employee(employee_id: str, body: EmployeePatch, request: Request, p: Principal = Depends(get_principal)):
     emp = await svc.get_employee(employee_id)
     data = body.model_dump(exclude_none=True, exclude={"version"})
-    if not data:
+    if "employment" in data and "employee_code" in data["employment"]:      # accepted in either place
+        data.setdefault("employee_code", data["employment"].pop("employee_code"))
+        if not data["employment"]:
+            data.pop("employment")
+    new_code = data.pop("employee_code", None)
+    if not data and new_code is None:
         raise BusinessRuleError("Nothing to update", code="VALIDATION_ERROR")
-    core = {k for k in data if k in svc.CORE_SECTIONS}
+    # descriptive employment fields (category, job title, ...) are not core: HR with the personal-edit right may change them
+    employment_noncore = "employment" in data and set(data["employment"]) <= NONCORE_EMPLOYMENT_FIELDS
+    core = {k for k in data if k in svc.CORE_SECTIONS and not (k == "employment" and employment_noncore)}
+    if new_code is not None:
+        core.add("employee_code")
+    if employment_noncore and p.has("employee.edit.core"):
+        core.add("employment")
     if core:
         p.require("employee.edit.core")
         _access(p, "employee.edit.core", emp)
-    if {"identity", "contact", "custom_fields"} & set(data):
+    personal = {"identity", "contact", "custom_fields"} & set(data)
+    if employment_noncore and "employment" not in core:
+        personal.add("employment")
+    if personal:
         p.require("employee.edit.personal")
         if p.scope_of("employee.edit.personal") == "self" or (emp["_id"] == p.employee_id and not p.has("employee.edit.core")):
             raise Forbidden("Employees update their own profile through a change request", code="USE_CHANGE_REQUEST")
         _access(p, "employee.edit.personal", emp)
     sets: dict = {}
+    if new_code is not None:
+        if emp.get("lifecycle_state") != "pre_boarding" and new_code != emp.get("employee_code"):
+            raise BusinessRuleError("The employee code can only be changed before activation", code="EMPLOYEE_CODE_LOCKED")
+        sets["employee_code"] = await svc.validate_employee_code(new_code, employee_id)
+        sets["employee_code_manual"] = True
     for section, section_values in data.items():
         values = dict(section_values)
         if section == "identity":
             if "national_id" in values:
                 p.require("employee.view.sensitive")  # sensitive correction needs elevated permission
+            values = svc.clean_identity_patch(values)
             svc._encrypt_inputs(values, None)
             if values.get("national_id_hash") and values["national_id_hash"] != emp.get("identity", {}).get("national_id_hash"):
                 await svc.duplicate_check({"national_id_hash": values["national_id_hash"], "first_name": "~", "dob": "~"}, {})
         if section == "statutory":
+            clear_pan = "pan" in values and not values["pan"]
             svc._encrypt_inputs({}, values)
+            if clear_pan:
+                values["pan_enc"] = None
+        if section == "employment":
+            values = svc.clean_employment_patch(values)
+            old = emp.get("employment", {})
+            if ("department_id" in values and values["department_id"] != old.get("department_id")
+                    and "sub_department_id" not in values and old.get("sub_department_id")):
+                values["sub_department_id"] = None   # the old sub-department belongs to the old department
+            data["employment"] = values
         for k, v in values.items():
             sets[f"{section}.{k}"] = v
     if "employment" in data:
@@ -385,7 +422,9 @@ async def _cr_decided(inst: dict, status: str, actor: str | None) -> None:
 # ---- bulk import ---------------------------------------------------------------------------
 IMPORT_COLUMNS = ["first_name", "last_name", "dob", "gender", "personal_phone", "official_email", "personal_email",
                   "emergency_name", "emergency_phone", "facility_code", "department_code", "designation_code", "grade_code",
-                  "employment_type", "doj", "manager_employee_code", "national_id"]
+                  "employment_type", "doj", "manager_employee_code", "national_id",
+                  # optional
+                  "employee_code", "father_name", "mother_name", "marital_status", "category", "job_title", "work_preference"]
 
 
 @router.get("/employees/import/template", summary="CSV header for bulk import")
@@ -404,6 +443,7 @@ async def import_employees(request: Request, file: UploadFile = File(...), dry_r
     grades = {g["code"]: g["_id"] for g in await db.grades.find({}, {"code": 1}).to_list(None)}
     report = {"total": len(rows), "valid": 0, "imported": 0, "rejected": [], "rows": []}
     seen_nids: set[str] = set()
+    seen_codes: set[str] = set()
     for idx, r in enumerate(rows, start=2):
         n_rejected = len(report["rejected"])
         try:
@@ -423,16 +463,28 @@ async def import_employees(request: Request, file: UploadFile = File(...), dry_r
                 mgr = m["_id"]
             body = EmployeeCreate(
                 identity={"first_name": r.get("first_name"), "last_name": r.get("last_name"), "dob": r.get("dob"),
-                          "gender": (r.get("gender") or "").lower(), "national_id": r.get("national_id") or None},
+                          "gender": (r.get("gender") or "").lower(), "national_id": r.get("national_id") or None,
+                          "father_name": r.get("father_name"), "mother_name": r.get("mother_name"),
+                          "marital_status": r.get("marital_status")},
                 contact={"personal_phone": r.get("personal_phone"), "official_email": r.get("official_email") or None,
                          "personal_email": r.get("personal_email") or None,
                          "emergency": [{"name": r["emergency_name"], "phone": r["emergency_phone"]}] if r.get("emergency_name") else []},
                 employment={"facility_id": fac_id, "department_id": depts.get((fac_id, (r.get("department_code") or "").upper())),
                             "designation_id": dess.get((r.get("designation_code") or "").upper()),
                             "grade_id": grades.get((r.get("grade_code") or "").upper()),
-                            "type": r.get("employment_type"), "doj": r.get("doj"), "manager_id": mgr})
+                            "type": r.get("employment_type"), "doj": r.get("doj"), "manager_id": mgr,
+                            "category": r.get("category"), "job_title": r.get("job_title"),
+                            "work_preference": (r.get("work_preference") or "").lower() or None},
+                employee_code=r.get("employee_code") or None)
             employment = body.employment.model_dump(mode="json")
+            employment.pop("employee_code", None)
             await svc.validate_employment(employment)
+            code = None
+            if body.employee_code:
+                code = await svc.validate_employee_code(body.employee_code)
+                if code.lower() in seen_codes:
+                    raise ValueError("duplicate employee_code within file")
+                seen_codes.add(code.lower())
             identity = body.identity.model_dump(mode="json")
             svc._encrypt_inputs(identity, None)
             if identity.get("national_id_hash"):
@@ -443,7 +495,7 @@ async def import_employees(request: Request, file: UploadFile = File(...), dry_r
             report["valid"] += 1
             if not dry_run:
                 await ensure_seat()
-                emp = {"_id": new_id(), "employee_code": None, "identity": identity, "contact": body.contact.model_dump(mode="json"),
+                emp = {"_id": new_id(), "employee_code": code, "identity": identity, "contact": body.contact.model_dump(mode="json"),
                        "employment": employment, "clinical": {}, "statutory": {}, "custom_fields": {}, "separation": {},
                        "lifecycle_state": "pre_boarding", "is_active_identity": True, "version": 1, "created_at": utcnow(),
                        "created_by": p.user_id, "updated_at": utcnow(), "updated_by": p.user_id, "import_batch": file.filename}

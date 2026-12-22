@@ -31,6 +31,7 @@ class RunIn(BaseModel):
     run_type: Literal["regular", "supplementary", "fnf"] = "regular"
     label: str | None = Field(None, description="Distinguishes several supplementary runs in one period")
     employee_ids: list[str] | None = None
+    batch_id: str | None = Field(None, description="Pay everyone in this payroll batch")
     jurisdiction: str | None = Field(None, description="Statutory jurisdiction (state); defaults to the facility's state")
     notes: str | None = None
 
@@ -81,7 +82,8 @@ def period_label(period: str) -> str:
 
 
 def run_no(run: dict, fac_codes: dict[str, str]) -> str:
-    base = f"PR-{run['period']}" + (f"-{fac_codes.get(run.get('facility_id'), 'FAC')}" if run.get("facility_id") else "")
+    base = f"PR-{run['period']}" + (f"-{run.get('batch_code') or 'BATCH'}" if run.get("batch_id") else
+                                   f"-{fac_codes.get(run.get('facility_id'), 'FAC')}" if run.get("facility_id") else "")
     if run.get("run_type") == "supplementary":
         return f"{base}-COR-{run['_id'][-4:].upper()}"
     if run.get("run_type") == "fnf":
@@ -95,6 +97,8 @@ def approval_hint(run: dict, p: Principal) -> tuple[bool, str | None]:
         return False, None
     if not p.has("payroll.run.approve"):
         return False, "Approval needs the Finance Approver role (payroll.run.approve); payroll officers prepare runs only."
+    if run.get("wizard") and not run.get("submitted_at"):
+        return False, "The payroll officer has not submitted this run yet."
     if p.user_id in svc.makers(run):
         return False, "Maker-checker: you created or computed this run — another Finance Approver must approve it."
     if run.get("blocking_exceptions"):
@@ -118,7 +122,7 @@ async def present_runs(runs: list[dict], p: Principal, *, detail: bool = False) 
     src_ids = [r["corrects_run_id"] for r in runs if r.get("corrects_run_id")]
     srcs = {s["_id"]: s for s in await db.payroll_runs.find({"_id": {"$in": src_ids}}, {"period": 1, "facility_id": 1, "run_type": 1}).to_list(None)}
     stat_totals: dict[str, dict] = {}
-    if detail:
+    if ids:  # list screens also show income tax / PF totals
         for row in await (await db.payroll_line_items.aggregate([
                 {"$match": {"run_id": {"$in": ids}, "component_code": {"$in": list(STAT_TOTALS)}}},
                 {"$group": {"_id": {"r": "$run_id", "c": "$component_code"}, "s": {"$sum": "$amount"}}}])).to_list(None):
@@ -134,7 +138,7 @@ async def present_runs(runs: list[dict], p: Principal, *, detail: bool = False) 
         if t:
             totals = {"headcount": t.get("headcount", 0), "gross": t.get("gross"), "deductions": t.get("deductions"), "net": t.get("net"),
                       "employer_cost": dec(t.get("gross")) + dec(t.get("employer")), "employer": t.get("employer"),
-                      "held_count": len(r.get("excluded") or []),
+                      "held_count": len(r.get("excluded") or []), "lop": t.get("lop", ZERO),
                       **dict.fromkeys(STAT_TOTALS.values(), ZERO), **stat_totals.get(r["_id"], {})}
         src = srcs.get(r.get("corrects_run_id"))
         d.update({
@@ -182,10 +186,10 @@ async def create_run(body: RunIn, request: Request, p: Principal = Depends(requi
 
 @router.get("/payroll/runs")
 async def list_runs(period: str | None = None, status: str | None = None, run_type: str | None = None,
-                    facility_id: str | None = None, q: str | None = None, params: PageParams = Depends(page_params),
+                    facility_id: str | None = None, batch_id: str | None = None, q: str | None = None, params: PageParams = Depends(page_params),
                     p: Principal = Depends(require(*ANY_RUN_VIEW, any_of=True))):
     perm = _first_perm(p)
-    filt = clean({"period": period, "run_type": run_type, "facility_id": facility_id})
+    filt = clean({"period": period, "run_type": run_type, "facility_id": facility_id, "batch_id": batch_id})
     if status:
         filt["status"] = {"$in": status.split(",")}
     if q:

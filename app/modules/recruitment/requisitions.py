@@ -13,7 +13,7 @@ from app.core.errors import BusinessRuleError, Conflict
 from app.core.pagination import PageParams, page_params, paginate
 from app.core.rbac import Principal
 from app.core.utils import new_id, out, outs, today_local, utcnow
-from app.modules.core_hr.schemas import EMPLOYED_STATES, EMPLOYMENT_TYPES
+from app.modules.core_hr.schemas import EMPLOYED_STATES
 from app.modules.recruitment.common import REQ_ACTIVE, REQ_PENDING, ensure
 from app.shared import policy, workflow as wf
 from app.shared.audit import audit
@@ -138,8 +138,11 @@ async def _validate_refs(data: dict) -> dict:
         raise BusinessRuleError("Department does not belong to the selected facility", code="VALIDATION_ERROR")
     if data.get("grade_id"):
         await get_or_404(db.grades, data["grade_id"], "Grade", {"active": True})
-    if data.get("employment_type") and data["employment_type"] not in EMPLOYMENT_TYPES:
-        raise BusinessRuleError(f"employment_type must be one of {EMPLOYMENT_TYPES}", code="VALIDATION_ERROR")
+    if data.get("employment_type"):
+        from app.modules.core_hr.service import employment_types
+        allowed = await employment_types()
+        if data["employment_type"].lower() not in allowed:
+            raise BusinessRuleError(f"employment_type must be one of {allowed}", code="VALIDATION_ERROR")
     if data.get("reporting_manager_id"):
         m = await db.employees.find_one({"_id": data["reporting_manager_id"], "lifecycle_state": {"$in": list(EMPLOYED_STATES)}})
         if not m:

@@ -48,6 +48,11 @@ class ResetPasswordIn(BaseModel):
     new_password: str
 
 
+class AcceptInviteIn(BaseModel):
+    token: str = Field(..., min_length=10, max_length=200)
+    password: str
+
+
 class MfaToggleIn(BaseModel):
     enable: bool
     method: str = Field("email", pattern="^(email|sms)$")

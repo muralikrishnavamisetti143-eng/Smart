@@ -6,7 +6,7 @@ from app.core.deps import client_ip, get_principal
 from app.core.ratelimit import limit
 from app.core.rbac import Principal
 from app.modules.auth import service
-from app.modules.auth.schemas import (ChangePasswordIn, ForgotPasswordIn, LoginIn, MfaToggleIn, MfaVerifyIn,
+from app.modules.auth.schemas import (AcceptInviteIn, ChangePasswordIn,ForgotPasswordIn, LoginIn, MfaToggleIn, MfaVerifyIn,
                                       RefreshIn, ResetPasswordIn)
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
@@ -62,6 +62,18 @@ async def forgot_password(body: ForgotPasswordIn, request: Request):
 async def reset_password(body: ResetPasswordIn, request: Request):
     await service.reset_password(body.email, body.otp, body.new_password, client_ip(request))
     return {"ok": True}
+
+
+@router.get("/invite/{token}", dependencies=[Depends(limit("invite", 20, 300))],
+            summary="Public: who an invitation is for (shown on the set-password page)")
+async def invite_info(token: str):
+    return await service.invite_info(token)
+
+
+@router.post("/accept-invite", dependencies=[Depends(limit("invite", 20, 300))],
+             summary="Public: set the first password from an invitation link; activates the account")
+async def accept_invite(body: AcceptInviteIn, request: Request):
+    return await service.accept_invite(body.token, body.password, client_ip(request))
 
 
 @router.post("/mfa", summary="Enable / disable OTP multi-factor authentication")

@@ -5,7 +5,8 @@ Resolution order for a request:
   2. kiosk / card reader    -> the company that owns the X-Device-Token
   3. signed link            -> company id embedded in the signed token (file downloads, offers, pre-boarding)
   4. public pages           -> `X-Company` header or `?company=` (careers portal)
-  5. otherwise              -> the default company
+  5. own domain / subdomain -> `X-Company-Host` header (the portal's host name)
+  6. otherwise              -> the default company
 """
 from __future__ import annotations
 
@@ -46,6 +47,18 @@ async def default_company() -> dict:
 
 async def company_by_code(code: str) -> dict | None:
     return await platform_db().companies.find_one({"code": code.strip().lower()})
+
+
+async def company_by_host(host: str) -> dict | None:
+    """Company whose verified own domain, or whose subdomain of APP_BASE_DOMAIN, is `host`."""
+    host = host.strip().lower().split(":")[0].rstrip(".")
+    if not host:
+        return None
+    c = await platform_db().companies.find_one({"domain.domain": host, "domain.status": "verified"})
+    base = "." + settings.APP_BASE_DOMAIN.lower()
+    if not c and host.endswith(base):
+        c = await platform_db().companies.find_one({"domain.subdomain": host[: -len(base)]})
+    return c
 
 
 async def company_by_id(cid: str) -> dict | None:
@@ -218,6 +231,8 @@ async def resolve_company(path: str, headers: dict[str, str], query: str) -> dic
         if not c:
             raise BusinessRuleError("Unknown company code", code="COMPANY_NOT_FOUND", status_code=404)
         return c
+    if (host := headers.get("x-company-host")) and (c := await company_by_host(host)):
+        return c  # portal opened on a company's own domain / subdomain
     return await default_company()
 
 

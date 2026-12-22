@@ -15,6 +15,8 @@ from app.core.errors import BusinessRuleError, Conflict, Forbidden, NotFound
 from app.core.pagination import PageParams, page_params, paginate
 from app.core.permissions import ALL_PERMISSIONS, PERMISSIONS, SCOPES
 from app.core.rbac import Principal
+from app.core.security import random_token, sha256
+from app.core.tenant_context import current_company, current_company_id
 from app.core.utils import clean, new_id, out, utcnow
 from app.modules.auth.service import create_user, revoke_all_sessions
 from app.modules.core_hr.service import employee_brief, full_name
@@ -74,6 +76,7 @@ class RoleIn(BaseModel):
     permissions: list[str]
     data_scope: str = Field("self", pattern="^(self|department|facility|all)$")
     clone_from: str | None = None
+    default_for_new_users: bool = Field(False, description="Granted to users created or invited without a role (one role only)")
 
 
 class RolePatch(BaseModel):
@@ -82,7 +85,19 @@ class RolePatch(BaseModel):
     permissions: list[str] | None = None
     data_scope: str | None = Field(None, pattern="^(self|department|facility|all)$")
     active: bool | None = None
+    default_for_new_users: bool | None = None
     version: int | None = None
+
+
+async def _make_sole_default(role_id: str, actor_id: str) -> None:
+    """Only one role is the default for new users: marking one clears the flag everywhere else."""
+    await db.roles.update_many({"_id": {"$ne": role_id}, "default_for_new_users": True},
+                               {"$set": {"default_for_new_users": False, "updated_at": utcnow(), "updated_by": actor_id},
+                                "$inc": {"version": 1}})
+
+
+def _role_out(r: dict, user_count: int) -> dict:
+    return {**out(r), "default_for_new_users": bool(r.get("default_for_new_users")), "user_count": user_count}
 
 
 def _validate_keys(perms: list[str]) -> None:
@@ -95,7 +110,7 @@ def _validate_keys(perms: list[str]) -> None:
 async def list_roles(_: Principal = Depends(require("role.manage", "user.manage", any_of=True))):
     roles = await db.roles.find({}).sort("name", 1).to_list(None)
     counts = {r["_id"]: c for r in roles if (c := await db.user_roles.count_documents({"role_id": r["_id"]}))}
-    return [{**out(r), "user_count": counts.get(r["_id"], 0)} for r in roles]
+    return [_role_out(r, counts.get(r["_id"], 0)) for r in roles]
 
 
 @router.get("/roles/{role_ref}", summary="Role (by id or code) with its assigned users")
@@ -105,7 +120,7 @@ async def get_role(role_ref: str, _: Principal = Depends(require("role.manage", 
     users = await db.users.find({"_id": {"$in": [a["user_id"] for a in assigns]}},
                                 {"email": 1, "username": 1, "employee_id": 1, "status": 1, "locked_until": 1}).to_list(None)
     briefs = await employee_brief([u["employee_id"] for u in users if u.get("employee_id")])
-    return {**out(role), "user_count": len(assigns), "users": [
+    return {**_role_out(role, len(assigns)), "users": [
         {"id": u["_id"], "username": u.get("username") or u["email"], "status": _status_of(u),
          "name": (briefs.get(u.get("employee_id")) or {}).get("name") or u.get("username") or u["email"]} for u in users]}
 
@@ -125,11 +140,14 @@ async def create_role(body: RoleIn, request: Request, p: Principal = Depends(req
                         "A role with this name already exists")
     doc = stamp_new({"_id": new_id(), "code": code, "name": body.name.strip(), "description": body.description,
                      "permissions": sorted(set(perms)), "data_scope": body.data_scope, "system": False, "active": True,
-                     "cloned_from": clone_src["code"] if clone_src else None}, p.user_id)
+                     "cloned_from": clone_src["code"] if clone_src else None,
+                     "default_for_new_users": body.default_for_new_users}, p.user_id)
     await db.roles.insert_one(doc)
+    if body.default_for_new_users:
+        await _make_sole_default(doc["_id"], p.user_id)
     await audit("role.create", "role", doc["_id"], actor_id=p.user_id, after=doc, ip=client_ip(request))
     await publish("role.changed", {"role_id": doc["_id"]})
-    return {**out(doc), "user_count": 0}
+    return _role_out(doc, 0)
 
 
 @router.patch("/roles/{role_id}")
@@ -143,10 +161,21 @@ async def update_role(role_id: str, body: RolePatch, request: Request, p: Princi
         _validate_keys(changes["permissions"])
         _ensure_within_grantor(p, changes["permissions"])
         changes["permissions"] = sorted(set(changes["permissions"]))
+    if changes.get("active") is False and "default_for_new_users" not in changes:
+        changes["default_for_new_users"] = False          # a deactivated role stops being handed out by default
+    becomes_default = changes.get("default_for_new_users", before.get("default_for_new_users", False))
+    if becomes_default and not changes.get("active", before.get("active", True)):
+        raise BusinessRuleError("A deactivated role cannot be the default for new users", code="DEFAULT_ROLE_INACTIVE")
+    if changes.get("default_for_new_users") and before.get("code") == "super_admin":
+        raise BusinessRuleError("Super Admin cannot be the default role for new users", code="DEFAULT_ROLE_FORBIDDEN")
+    if changes.get("default_for_new_users"):
+        _ensure_within_grantor(p, before.get("permissions", []))
     doc = await update_versioned(db.roles, role_id, changes, p.user_id, body.version)
+    if changes.get("default_for_new_users"):
+        await _make_sole_default(role_id, p.user_id)
     await audit("role.update", "role", role_id, actor_id=p.user_id, before=before, after=doc, ip=client_ip(request))
     await publish("role.changed", {"role_id": role_id})
-    return {**out(doc), "user_count": await db.user_roles.count_documents({"role_id": role_id})}
+    return _role_out(doc, await db.user_roles.count_documents({"role_id": role_id}))
 
 
 @router.delete("/roles/{role_id}", status_code=204)
@@ -205,10 +234,27 @@ async def _assign_roles(user_id: str, roles: list[RoleAssignment], p: Principal)
         await db.user_roles.insert_many(rows)
 
 
+async def default_role() -> dict | None:
+    """The active role marked "Default for new users?", if any."""
+    return await db.roles.find_one({"default_for_new_users": True, "active": {"$ne": False}})
+
+
+async def _default_assignments() -> list[RoleAssignment]:
+    role = await default_role()
+    return [RoleAssignment(role_id=role["_id"])] if role else []
+
+
+def _expired(inv: dict) -> bool:
+    exp = inv["expires_at"]
+    return (exp if exp.tzinfo else exp.replace(tzinfo=dt.timezone.utc)) <= utcnow()
+
+
 def _status_of(u: dict) -> str:
-    """active | locked (admin lock or failed-login lockout) | disabled (status inactive)."""
+    """active | pending (invited, password not set yet) | locked (admin lock or failed-login lockout) | disabled."""
     if u.get("status") == "inactive":
         return "disabled"
+    if u.get("status") == "pending":
+        return "pending"
     lu = u.get("locked_until")
     if lu is not None:
         if lu.tzinfo is None:
@@ -228,6 +274,12 @@ async def _user_out(u: dict) -> dict:
                    "name": roles.get(a["role_id"], {}).get("name"), "system": bool(roles.get(a["role_id"], {}).get("system")),
                    "data_scope": roles.get(a["role_id"], {}).get("data_scope"), "scope": a.get("scope")} for a in assigns]
     d["account_status"] = _status_of(u)
+    d["name"] = u.get("display_name")
+    d["invite"] = None
+    if u.get("status") == "pending" and (inv := await db.user_invites.find_one(
+            {"user_id": u["_id"], "status": "pending"}, sort=[("created_at", -1)])):
+        d["invite"] = {"id": inv["_id"], "expires_at": inv["expires_at"], "expired": _expired(inv),
+                       "last_sent_at": inv.get("last_sent_at")}
     d["employee"] = None
     if u.get("employee_id"):
         emp = await db.employees.find_one({"_id": u["employee_id"]}, {"employee_code": 1, "identity": 1, "employment": 1,
@@ -239,7 +291,15 @@ async def _user_out(u: dict) -> dict:
             d["employee"] = {"id": emp["_id"], "employee_code": emp.get("employee_code"), "name": full_name(emp),
                              "department": (dept or {}).get("name"), "designation": (desig or {}).get("name"),
                              "facility_id": e.get("facility_id"), "status": emp.get("lifecycle_state")}
+            d["name"] = d["name"] or d["employee"]["name"]
     return d
+
+
+def _employee_emails(emp: dict) -> list[dict]:
+    """The addresses an employee can be invited on: official first, then personal."""
+    c = emp.get("contact") or {}
+    found = [{"kind": k, "email": c[f].lower()} for k, f in (("official", "official_email"), ("personal", "personal_email")) if c.get(f)]
+    return [x for i, x in enumerate(found) if x["email"] not in {y["email"] for y in found[:i]}]
 
 
 @router.get("/users/eligible-employees", summary="Employees without a login (for 'create user')")
@@ -256,6 +316,7 @@ async def eligible_employees(q: str | None = None, _: Principal = Depends(requir
              "department": depts.get(e.get("employment", {}).get("department_id")),
              "designation": desigs.get(e.get("employment", {}).get("designation_id")),
              "work_email": (e.get("contact") or {}).get("official_email") or (e.get("contact") or {}).get("personal_email") or "",
+             "emails": _employee_emails(e),
              "status": e.get("lifecycle_state"), "facility_id": e.get("employment", {}).get("facility_id")} for e in emps]
 
 
@@ -263,16 +324,18 @@ async def eligible_employees(q: str | None = None, _: Principal = Depends(requir
 async def list_users(q: str | None = None, status: str | None = None, role_id: str | None = None, role: str | None = None,
                      facility_id: str | None = None, params: PageParams = Depends(page_params),
                      _p: Principal = Depends(require("user.manage"))):
-    """status: active | locked | disabled (or raw inactive); role / role_id: role id or code."""
+    """status: active | pending | locked | disabled (or raw inactive); role / role_id: role id or code."""
     conds: list[dict] = []
     if q:
         rx = {"$regex": re.escape(q), "$options": "i"}
         emp_ids = [e["_id"] for e in await db.employees.find(
             {"$or": [{"identity.first_name": rx}, {"identity.last_name": rx}, {"employee_code": rx}]}, {"_id": 1}).to_list(None)]
-        conds.append({"$or": [{"email": rx}, {"username": rx}, {"employee_id": {"$in": emp_ids}}]})
+        conds.append({"$or": [{"email": rx}, {"username": rx}, {"display_name": rx}, {"employee_id": {"$in": emp_ids}}]})
     now = utcnow()
     if status in ("disabled", "inactive"):
         conds.append({"status": "inactive"})
+    elif status == "pending":
+        conds.append({"status": "pending"})
     elif status == "locked":
         conds.append({"status": {"$ne": "inactive"}, "locked_until": {"$gt": now}})
     elif status == "active":
@@ -290,6 +353,168 @@ async def list_users(q: str | None = None, status: str | None = None, role_id: s
     return page
 
 
+# ---- invitations -----------------------------------------------------------------
+INVITE_TTL = dt.timedelta(days=7)
+register_indexes("user_invites", [IndexModel([("token_hash", ASCENDING)], unique=True),
+                                  IndexModel([("user_id", ASCENDING)]), IndexModel([("status", ASCENDING)])])
+
+
+class InviteIn(BaseModel):
+    employee_id: str | None = Field(None, description="Employee to invite; omit to invite a user who is not an employee")
+    email: EmailStr
+    name: str | None = Field(None, max_length=120, description="Required when inviting a non-employee")
+    role_id: str | None = Field(None, description="Role id or code; omitted = the role marked default for new users")
+    roles: list[RoleAssignment] = Field(default_factory=list, description="Several roles / scoped assignments (overrides role_id)")
+    mfa_enabled: bool = False
+
+
+def _invite_status(inv: dict) -> str:
+    return "expired" if inv["status"] == "pending" and _expired(inv) else inv["status"]
+
+
+async def _invite_out(inv: dict) -> dict:
+    assigns = await db.user_roles.find({"user_id": inv["user_id"]}).to_list(None)
+    roles = await db.roles.find({"_id": {"$in": [a["role_id"] for a in assigns]}}, {"name": 1, "code": 1}).to_list(None)
+    emp = await db.employees.find_one({"_id": inv["employee_id"]}, {"employee_code": 1}) if inv.get("employee_id") else None
+    inviter = await db.users.find_one({"_id": inv.get("created_by")}, {"email": 1, "display_name": 1, "employee_id": 1}) \
+        if inv.get("created_by") else None
+    inviter_name = None
+    if inviter:
+        if inviter.get("employee_id"):
+            inviter_name = (await employee_brief([inviter["employee_id"]])).get(inviter["employee_id"], {}).get("name")
+        inviter_name = inviter_name or inviter.get("display_name") or inviter["email"]
+    return {"id": inv["_id"], "user_id": inv["user_id"], "email": inv["email"], "name": inv.get("name"),
+            "kind": "employee" if inv.get("employee_id") else "user", "employee_id": inv.get("employee_id"),
+            "employee_code": (emp or {}).get("employee_code"), "status": _invite_status(inv),
+            "roles": [{"role_id": r["_id"], "code": r.get("code"), "name": r.get("name")} for r in roles],
+            "expires_at": inv["expires_at"], "created_at": inv.get("created_at"), "last_sent_at": inv.get("last_sent_at"),
+            "sent_count": inv.get("sent_count", 1), "accepted_at": inv.get("accepted_at"), "revoked_at": inv.get("revoked_at"),
+            "invited_by": inviter_name}
+
+
+def _portal_origin(request: Request) -> str:
+    origin = (request.headers.get("origin") or "").rstrip("/")
+    return origin if origin.startswith(("http://", "https://")) else ""
+
+
+async def _send_invite(user: dict, inv: dict | None, request: Request, p: Principal) -> tuple[dict, str]:
+    """(Re)issue the secure set-password link and email it. Only the hash of the token is stored."""
+    cid = current_company_id()
+    token = (f"{cid}." if cid else "") + random_token(32)   # the prefix tells /auth/accept-invite which company to open
+    now = utcnow()
+    fields = {"token_hash": sha256(token), "status": "pending", "expires_at": now + INVITE_TTL, "last_sent_at": now}
+    if inv:
+        await db.user_invites.update_one({"_id": inv["_id"]}, {"$set": fields, "$inc": {"sent_count": 1}})
+        inv = await db.user_invites.find_one({"_id": inv["_id"]})
+    else:
+        inv = {"_id": new_id(), "user_id": user["_id"], "email": user["email"], "name": user.get("display_name"),
+               "employee_id": user.get("employee_id"), "created_by": p.user_id, "created_at": now, "sent_count": 1, **fields}
+        await db.user_invites.insert_one(inv)
+    link = f"{_portal_origin(request)}/accept-invite/{token}"
+    company = (current_company() or {}).get("name") or "HRMS"
+    await notify("user.invite", user_ids=[user["_id"]], channels=("email",), system=True, link=link,
+                 title=f"You're invited to {company}",
+                 body=(f"Hello {inv.get('name') or ''},\n\nYou have been invited to {company}. Open the link below to set your "
+                       f"password and activate your account:\n\n{link}\n\nThe link expires on "
+                       f"{inv['expires_at']:%d %b %Y %H:%M} UTC and can be used once.\nYour login: {user['email']}"))
+    return inv, link
+
+
+@router.post("/users/invite", status_code=201, summary="Invite an employee (or a non-employee user): creates a pending login "
+             "and emails a set-password link")
+async def invite_user(body: InviteIn, request: Request, p: Principal = Depends(require("user.manage"))):
+    email = body.email.lower()
+    await ensure_unique(db.users, {"email": email}, "A user with this email exists", code="DUPLICATE_EMAIL")
+    name = (body.name or "").strip() or None
+    if body.employee_id:
+        emp = await get_or_404(db.employees, body.employee_id, "Employee")
+        await ensure_unique(db.users, {"employee_id": body.employee_id}, "Employee already has a login", code="DUPLICATE_LOGIN")
+        if emp.get("lifecycle_state") in ("separated", "rejected", "withdrawn"):
+            raise BusinessRuleError("This employee can no longer be given a login", code="EMPLOYEE_INELIGIBLE")
+        if email not in {x["email"] for x in _employee_emails(emp)}:
+            raise BusinessRuleError("Choose one of the employee's own email addresses", code="EMAIL_NOT_OF_EMPLOYEE")
+        name = name or full_name(emp)
+    elif not name:
+        raise BusinessRuleError("Enter the name of the person you are inviting", code="NAME_REQUIRED")
+    roles = body.roles or ([RoleAssignment(role_id=body.role_id)] if body.role_id else await _default_assignments())
+    if not roles:
+        raise BusinessRuleError("Select a role (no role is marked default for new users)", code="ROLE_REQUIRED")
+    chosen = {r["role_id"] for r in await _role_rows("", roles, p)}   # validate before anything is written
+    user = await create_user(email=email, password=None, employee_id=body.employee_id, created_by=p.user_id)
+    extra = {"status": "pending", "display_name": name, "invited_at": utcnow(), "mfa_enabled": body.mfa_enabled}
+    await db.users.update_one({"_id": user["_id"]}, {"$set": extra})
+    user.update(extra)
+    await _assign_roles(user["_id"], roles, p)
+    if body.employee_id:   # staff keep their self-service on top of the chosen role, as at activation
+        base = await db.roles.find_one({"code": "employee", "active": {"$ne": False}}, {"_id": 1})
+        if base and base["_id"] not in chosen:
+            await db.user_roles.insert_one({"_id": new_id(), "user_id": user["_id"], "role_id": base["_id"],
+                                            "assigned_by": p.user_id, "scope": {}})
+    inv, link = await _send_invite(user, None, request, p)
+    await audit("user.invite", "user", user["_id"], actor_id=p.user_id, ip=client_ip(request),
+                after={"email": email, "employee_id": body.employee_id, "roles": [r.role_id for r in roles]})
+    await publish("user.role.assigned", {"user_id": user["_id"]})
+    res = {"user": await _user_out(await db.users.find_one({"_id": user["_id"]})), "invite": await _invite_out(inv)}
+    if p.is_super:     # as with one-time passwords, only the Company Admin may see the link itself
+        res["invite_link"] = link
+    return res
+
+
+@router.get("/users/invites", summary="Invitations (default: open ones, i.e. pending or expired)")
+async def list_invites(status: str | None = None, q: str | None = None, _p: Principal = Depends(require("user.manage"))):
+    """status: open (default) | pending | expired | accepted | revoked | all."""
+    status = status or "open"
+    filt: dict = {}
+    now = utcnow()
+    if status in ("open", "pending", "expired"):
+        filt["status"] = "pending"
+        if status == "pending":
+            filt["expires_at"] = {"$gt": now}
+        elif status == "expired":
+            filt["expires_at"] = {"$lte": now}
+    elif status in ("accepted", "revoked"):
+        filt["status"] = status
+    if q:
+        rx = {"$regex": re.escape(q), "$options": "i"}
+        filt["$or"] = [{"email": rx}, {"name": rx}]
+    invites = await db.user_invites.find(filt).sort("created_at", -1).limit(500).to_list(None)
+    return [await _invite_out(i) for i in invites]
+
+
+async def _open_invite(invite_id: str) -> tuple[dict, dict]:
+    inv = await get_or_404(db.user_invites, invite_id, "Invitation")
+    if inv["status"] != "pending":
+        raise Conflict(f"This invitation is already {inv['status']}", code="INVITE_CLOSED")
+    user = await db.users.find_one({"_id": inv["user_id"]})
+    if not user or user.get("status") != "pending":
+        raise Conflict("The user has already activated the account", code="INVITE_CLOSED")
+    return inv, user
+
+
+@router.post("/users/invites/{invite_id}/resend", summary="Email a fresh link (the previous one stops working)")
+async def resend_invite(invite_id: str, request: Request, p: Principal = Depends(require("user.manage"))):
+    inv, user = await _open_invite(invite_id)
+    inv, link = await _send_invite(user, inv, request, p)
+    await audit("user.invite.resend", "user", user["_id"], actor_id=p.user_id, ip=client_ip(request))
+    res = {"ok": True, "invite": await _invite_out(inv)}
+    if p.is_super:
+        res["invite_link"] = link
+    return res
+
+
+@router.post("/users/invites/{invite_id}/revoke", summary="Withdraw an invitation and remove the pending login")
+async def revoke_invite(invite_id: str, request: Request, p: Principal = Depends(require("user.manage"))):
+    inv, user = await _open_invite(invite_id)
+    await db.user_invites.update_one({"_id": inv["_id"]}, {"$set": {"status": "revoked", "revoked_at": utcnow(),
+                                                                    "revoked_by": p.user_id}})
+    # the login was never used: remove it so the employee is free to be invited again
+    await db.user_roles.delete_many({"user_id": user["_id"]})
+    await db.users.delete_one({"_id": user["_id"], "status": "pending"})
+    await audit("user.invite.revoke", "user", user["_id"], actor_id=p.user_id, before={"email": user["email"]},
+                ip=client_ip(request))
+    return {"ok": True}
+
+
 @router.get("/users/{user_id}")
 async def get_user(user_id: str, _p: Principal = Depends(require("user.manage"))):
     return await _user_out(await get_or_404(db.users, user_id, "User"))
@@ -303,16 +528,17 @@ async def create_user_ep(body: UserIn, request: Request, p: Principal = Depends(
     if body.employee_id:
         await get_or_404(db.employees, body.employee_id, "Employee")
         await ensure_unique(db.users, {"employee_id": body.employee_id}, "Employee already has a login", code="DUPLICATE_LOGIN")
-    await _role_rows("", body.roles, p)  # check the roles first, so a refusal leaves no half-created login behind
+    roles = body.roles or await _default_assignments()
+    await _role_rows("", roles, p)  # check the roles first, so a refusal leaves no half-created login behind
     user = await create_user(email=body.email, password=body.password, employee_id=body.employee_id, phone=body.phone,
                              created_by=p.user_id)
     extra = {k: v for k, v in (("username", body.username), ("mfa_enabled", body.mfa_enabled or None)) if v}
     if extra:
         await db.users.update_one({"_id": user["_id"]}, {"$set": extra})
         user.update(extra)
-    await _assign_roles(user["_id"], body.roles, p)
+    await _assign_roles(user["_id"], roles, p)
     await audit("user.create", "user", user["_id"], actor_id=p.user_id, after={"email": user["email"], "username": body.username,
-                "roles": [r.role_id for r in body.roles], "mfa_enabled": body.mfa_enabled}, ip=client_ip(request))
+                "roles": [r.role_id for r in roles], "mfa_enabled": body.mfa_enabled}, ip=client_ip(request))
     if user.get("_temp_password"):
         await notify("user.welcome", user_ids=[user["_id"]], channels=("email",), system=True,
                      title="Your HRMS account", body=f"Login: {user['email']}\nTemporary password: {user['_temp_password']}\nYou must change it at first login.")

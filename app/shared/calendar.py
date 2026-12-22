@@ -38,8 +38,20 @@ async def is_weekly_off(employee: dict, date: str) -> bool:
                                              {"type": 1})
     if a is not None:
         return a.get("type") == "off"
+    return await schedule_day(employee, date) == "off"
+
+
+async def schedule_day(employee: dict, date: str) -> str:
+    """'full' / 'half' / 'off' from the company work schedule (ignores the roster).
+
+    With a Work Schedule grid (`leave.general.weekly_off_grid`, 5 weeks-of-month x Sun..Sat) the cell
+    decides — e.g. 2nd and 4th Saturday off; otherwise the plain weekday list does."""
     cfg = await policy.value("leave.general", employee=employee)
-    return dt.date.fromisoformat(date).weekday() in cfg.get("weekly_offs", [6])
+    d = dt.date.fromisoformat(date)
+    grid = cfg.get("weekly_off_grid")
+    if grid:
+        return grid[min((d.day - 1) // 7, 4)][(d.weekday() + 1) % 7]
+    return "off" if d.weekday() in cfg.get("weekly_offs", [6]) else "full"
 
 
 async def approved_leave_on(employee_id: str, date: str) -> dict | None:

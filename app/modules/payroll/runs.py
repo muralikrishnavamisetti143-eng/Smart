@@ -1,4 +1,4 @@
-﻿"""Payroll run lifecycle: create (freeze inputs) -> compute -> exceptions -> approve (maker-checker) -> lock
+"""Payroll run lifecycle: create (freeze inputs) -> compute -> exceptions -> approve (maker-checker) -> lock
 -> outputs (payslips, bank file, statutory registers) -> disburse."""
 from __future__ import annotations
 
@@ -18,8 +18,9 @@ from app.core.utils import new_id, utcnow
 from app.modules.attendance.service import period_summary
 from app.modules.core_hr.service import full_name
 from app.modules.payroll import bank as bank_svc
+from app.modules.payroll import bonuses as bonus_svc
 from app.modules.payroll import config as cfg_svc
-from app.modules.payroll import engine
+from app.modules.payroll import emp_settings, engine
 from app.modules.payroll.common import (ZERO, collection_exists, dec, fy_of, period_bounds, periods_between,
                                         rounding_quantum)
 from app.modules.payroll.pdf import render_payslip
@@ -153,6 +154,13 @@ async def freeze_inputs(run: dict, emp: dict, summary_row: dict | None, cfg: dic
         payable = dec(s.get("present_days")) + dec(s.get("paid_leave_days"))
     else:
         divisor = dec(period_days)
+    # Monthly Attendance "Calculate LOP" (with any HR override) replaces the day-by-day LOP sum; a run-level
+    # lop_override (set later on the run) still wins over this.
+    monthly = await db.attendance_monthly.find_one({"employee_id": emp_id, "month": period}, {"lop": 1})
+    if monthly and monthly.get("lop") is not None:
+        m_lop = dec(monthly["lop"])
+        payable = min(max(ZERO, payable + lop - m_lop), divisor)
+        lop = m_lop
 
     ot = await (await db.overtime_requests.aggregate([
         {"$match": {"employee_id": emp_id, "status": "approved", "work_date": {"$gte": ws, "$lte": we}}},
@@ -288,7 +296,7 @@ async def arrears_amount(a: dict, emp: dict) -> Decimal | None:
     divisor = dec(inputs.get("divisor"))
     factor = min(Decimal("1"), dec(inputs.get("payable_days")) / divisor) if divisor > 0 else ZERO
     v = engine.variables_from_inputs(inputs, dec(sal["ctc"]), factor)
-    lines, _ = engine.structure_lines(comps, v, factor, quantum, [])
+    lines, _ = engine.structure_lines(engine.apply_settings(comps, emp_settings.stored(emp)), v, factor, quantum, [])
     should = sum((pline["amount"] for pline in lines if pline["type"] == "earning"), ZERO)
     paid_rows = await (await db.payroll_line_items.aggregate([
         {"$match": {"run_id": a["source_run_id"], "employee_id": emp["_id"], "source": "structure", "type": "earning"}},
@@ -300,6 +308,11 @@ async def arrears_amount(a: dict, emp: dict) -> Decimal | None:
 
 
 # ---- create ----------------------------------------------------------------------------------------
+def _not_included_ex(employee_id: str) -> dict:
+    return {"code": "NOT_IN_PAYROLL", "blocking": False, "employee_id": employee_id, "stage": "inputs",
+            "message": "Payroll is switched off for this employee (payroll settings)"}
+
+
 async def create_run(body: dict, p: Principal, ip: str | None) -> dict:
     period = body["period"]
     start, end, _ = period_bounds(period)
@@ -312,15 +325,34 @@ async def create_run(body: dict, p: Principal, ip: str | None) -> dict:
     emp_ids = body.get("employee_ids") or None
     if run_type == "fnf" and (not emp_ids or len(emp_ids) != 1):
         raise BusinessRuleError("An F&F run is for exactly one employee", code="VALIDATION_ERROR")
-    scope_key = emp_ids[0] if run_type == "fnf" else (body.get("label") or "default")
-    fac_scope = facility_id or "ALL"
+    batch = None
+    if body.get("batch_id"):
+        if run_type != "regular" or facility_id:
+            raise BusinessRuleError("A batch run is a regular run for the whole batch", code="VALIDATION_ERROR")
+        batch = await db.payroll_batches.find_one({"_id": body["batch_id"]})
+        if not batch:
+            raise NotFound("Payroll batch not found", code="NOT_FOUND")
+        if not batch.get("active", True):
+            raise BusinessRuleError("This batch is switched off; switch it on to run payroll", code="BATCH_INACTIVE")
+        emp_ids = [m["employee_id"] for m in await db.payroll_batch_members.find({"batch_id": batch["_id"]}, {"employee_id": 1}).to_list(None)]
+        if not emp_ids:
+            raise BusinessRuleError("This batch has no employees. Add employees to the batch first.", code="BATCH_EMPTY")
+    scope_key = emp_ids[0] if run_type == "fnf" else batch["_id"] if batch else (body.get("label") or "default")
+    fac_scope = "BATCH" if batch else facility_id or "ALL"
     active_key = f"{period}|{fac_scope}|{run_type}|{scope_key}"
     if await db.payroll_runs.find_one({"active_key": active_key}):
         raise Conflict("A run already exists for this period, scope and type", code="DUPLICATE_RUN")
-    if run_type == "regular" and facility_id is None and await db.payroll_runs.find_one(
+    if batch:  # batch runs share a period with each other, never with a company-wide or facility run
+        if await db.payroll_runs.find_one({"period": period, "run_type": "regular", "active_key": {"$type": "string"},
+                                           "batch_id": None}):
+            raise Conflict("A company-wide or facility run already exists for this period", code="DUPLICATE_RUN")
+    elif run_type == "regular" and await db.payroll_runs.find_one(
+            {"period": period, "run_type": "regular", "active_key": {"$type": "string"}, "batch_id": {"$type": "string"}}):
+        raise Conflict("This period is being paid by payroll batches; run it from Run payroll", code="DUPLICATE_RUN")
+    elif run_type == "regular" and facility_id is None and await db.payroll_runs.find_one(
             {"period": period, "run_type": "regular", "active_key": {"$type": "string"}}):
         raise Conflict("A facility-level regular run already exists for this period", code="DUPLICATE_RUN")
-    if run_type == "regular" and facility_id and await db.payroll_runs.find_one(
+    elif run_type == "regular" and facility_id and await db.payroll_runs.find_one(
             {"period": period, "run_type": "regular", "facility_scope": "ALL", "active_key": {"$type": "string"}}):
         raise Conflict("A group-wide regular run already exists for this period", code="DUPLICATE_RUN")
     jurisdiction = body.get("jurisdiction")
@@ -338,6 +370,8 @@ async def create_run(body: dict, p: Principal, ip: str | None) -> dict:
            "active_key": active_key, "jurisdiction": jurisdiction, "employee_ids": emp_ids, "status": "creating",
            "maker_id": p.user_id, "computed_by": None, "checker_id": None, "totals": {}, "exceptions": [],
            "fnf_settlement_id": body.get("fnf_settlement_id"), "notes": body.get("notes"),
+           "batch_id": batch["_id"] if batch else None, "batch_name": batch["name"] if batch else None,
+           "batch_code": batch.get("code") if batch else None, "wizard": bool(batch), "submitted_at": None,
            "created_at": utcnow(), "created_by": p.user_id, "updated_at": utcnow(), "version": 1}
     try:
         await db.payroll_runs.insert_one(run)
@@ -348,10 +382,24 @@ async def create_run(body: dict, p: Principal, ip: str | None) -> dict:
         employees = await cfg_svc.employees_in_scope(facility_id, period, emp_ids, include_separated=run_type == "fnf")
         if run_type == "regular":  # leavers before the period start go to F&F only
             employees = [e for e in employees if not ((e.get("separation") or {}).get("separation_date") or "9999") < start]
+        exceptions: list[dict] = []
+        if run_type != "fnf":  # per-employee setting "include in payroll" switched off
+            for e in employees:
+                if not emp_settings.included(e):
+                    exceptions.append(_not_included_ex(e["_id"]))
+            employees = [e for e in employees if emp_settings.included(e)]
+        if batch:  # someone moved between batches: never paid twice for one month
+            other = [r["_id"] for r in await db.payroll_runs.find(
+                {"period": period, "run_type": "regular", "status": {"$ne": "cancelled"}, "_id": {"$ne": run["_id"]}}, {"_id": 1}).to_list(None)]
+            paid = {x["employee_id"] for x in await db.payroll_run_inputs.find({"run_id": {"$in": other}}, {"employee_id": 1}).to_list(None)}
+            for e in employees:
+                if e["_id"] in paid:
+                    exceptions.append({"code": "ALREADY_IN_RUN", "blocking": False, "employee_id": e["_id"], "stage": "inputs",
+                                       "message": "Already paid for this month in another batch run"})
+            employees = [e for e in employees if e["_id"] not in paid]
         cfg = await policy.value("payroll.run", facility_id=facility_id)
         gen = await policy.value("payroll.general", facility_id=facility_id)
         summaries = {r["employee_id"]: r for r in await period_summary(period, [e["_id"] for e in employees])} if employees else {}
-        exceptions: list[dict] = []
         included = 0
         async with transaction() as s:
             for emp in employees:
@@ -400,6 +448,7 @@ async def exclude_employee(run_id: str, employee_id: str, reason: str, p: Princi
         raise BusinessRuleError("Employee is not part of this run", code="VALIDATION_ERROR")
     await db.payroll_line_items.delete_many({"run_id": run_id, "employee_id": employee_id})
     await db.payroll_run_employees.delete_many({"run_id": run_id, "employee_id": employee_id})
+    await bonus_svc.release_run(run_id, employee_id)
     await db.payroll_runs.update_one({"_id": run_id}, {"$push": {"excluded": {"employee_id": employee_id, "reason": reason,
                                                                               "by": p.user_id, "at": utcnow()}},
                                                       "$inc": {"employee_count": -1}, "$set": {"status": "created"}})
@@ -428,18 +477,32 @@ async def compute_run(run_id: str, p: Principal, ip: str | None) -> dict:
     exceptions = list(run.get("input_exceptions") or [])
     totals = {"gross": ZERO, "deductions": ZERO, "net": ZERO, "employer": ZERO, "headcount": 0}
     rows = await db.payroll_run_inputs.find({"run_id": run_id}).to_list(None)
+    emp_docs = {e["_id"]: e for e in await db.employees.find({"_id": {"$in": [r["employee_id"] for r in rows]}},
+                                                              {"payroll_settings": 1}).to_list(None)}
     stat_snapshot = {k: dict(v.items()) for k, v in statutory.items()}
+    new_input_ex: list[dict] = []
     try:
         async with transaction() as s:
             await db.payroll_line_items.delete_many({"run_id": run_id}, session=s)
             await db.payroll_run_employees.delete_many({"run_id": run_id}, session=s)
+            await bonus_svc.release_run(run_id, session=s)   # recompute-safe: re-claimed below
             for row in rows:
+                emp_doc = emp_docs.get(row["employee_id"]) or {}
+                if run["run_type"] != "fnf" and not emp_settings.included(emp_doc):
+                    # payroll switched off after the run was created: leave them out of this run
+                    await db.payroll_run_inputs.delete_one({"_id": row["_id"]}, session=s)
+                    x = _not_included_ex(row["employee_id"])
+                    new_input_ex.append(x)
+                    exceptions.append(x)
+                    continue
                 inputs = dict(row["inputs"])
                 inputs["adjustments"] = [a for a in adjustments if a["employee_id"] == row["employee_id"]]
+                inputs["bonuses"] = await bonus_svc.claim_for_run(run_id, row["employee_id"], run["period"], session=s)
                 res = engine.compute(components=inputs.get("components") or [], ctc_annual=dec(inputs.get("ctc_annual")),
                                      inputs=inputs, statutory=statutory, tds_ctx=inputs.get("tds") or {}, quantum=quantum,
                                      month=month, employment_type=inputs.get("employment_type"), divisor=dec(inputs.get("divisor")),
-                                     defer_emi=bool(cfg.get("defer_emi_on_negative_net", True)))
+                                     defer_emi=bool(cfg.get("defer_emi_on_negative_net", True)),
+                                     settings=emp_settings.stored(emp_doc))
                 if not await bank_svc.verified_detail(row["employee_id"]) and res["net"] > 0:
                     res["exceptions"].append({"code": "MISSING_BANK_DETAILS", "blocking": False,
                                               "message": "No verified bank details: excluded from the bank file, disbursement blocked"})
@@ -447,6 +510,9 @@ async def compute_run(run_id: str, p: Principal, ip: str | None) -> dict:
                     res["exceptions"].append({"code": "ARREARS_INCLUDED", "blocking": False, "message": "Arrears from a back-dated salary change"})
                 for ex in res["exceptions"]:
                     exceptions.append({**ex, "employee_id": row["employee_id"], "stage": "compute"})
+                # Loss of pay = what the prorated salary components lost against a full month
+                lop_amount = sum((dec(pl.get("full_amount")) - dec(pl["amount"]) for pl in res["lines"]
+                                  if pl["type"] == "earning" and pl.get("source") == "structure" and pl.get("basis") == "prorated"), ZERO)
                 if res["lines"]:
                     await db.payroll_line_items.insert_many([
                         {"_id": new_id(), "run_id": run_id, "employee_id": row["employee_id"], "period": run["period"],
@@ -457,7 +523,7 @@ async def compute_run(run_id: str, p: Principal, ip: str | None) -> dict:
                     "run_type": run["run_type"], "run_status": "computed", "department_id": row.get("department_id"),
                     "facility_id": row.get("facility_id"), "gross": res["gross"], "deductions_total": res["deductions_total"],
                     "employer_total": res["employer_total"], "net": res["net"], "taxable": res["taxable"], "tds": res["tds"],
-                    "payable_days": inputs.get("payable_days"), "lop_days": inputs.get("lop_days"),
+                    "payable_days": inputs.get("payable_days"), "lop_days": inputs.get("lop_days"), "lop_amount": lop_amount,
                     "proration_factor": res["proration_factor"], "statutory_info": res["statutory_info"],
                     "deferred_emis": res["deferred_emis"],
                     "exceptions": [{k: v for k, v in x.items() if k != "employee_id"} for x in run.get("input_exceptions") or []
@@ -467,11 +533,15 @@ async def compute_run(run_id: str, p: Principal, ip: str | None) -> dict:
                 totals["deductions"] += res["deductions_total"]
                 totals["net"] += res["net"]
                 totals["employer"] += res["employer_total"]
+                totals["lop"] = totals.get("lop", ZERO) + lop_amount
+                totals["tds"] = totals.get("tds", ZERO) + res["tds"]
                 totals["headcount"] += 1
             totals["cost"] = totals["gross"] + totals["employer"]
             blocking = sum(1 for x in exceptions if x.get("blocking"))
+            extra = {"input_exceptions": list(run.get("input_exceptions") or []) + new_input_ex,
+                     "employee_count": len(rows) - len(new_input_ex)} if new_input_ex else {}
             await db.payroll_runs.update_one({"_id": run_id}, {"$set": {
-                "status": "computed", "computed_by": p.user_id, "computed_at": utcnow(), "totals": totals,
+                **extra, "status": "computed", "computed_by": p.user_id, "computed_at": utcnow(), "totals": totals,
                 "exceptions": exceptions, "blocking_exceptions": blocking, "statutory_snapshot": stat_snapshot,
                 "rounding_quantum": str(quantum), "compute_error": None, "updated_at": utcnow()}, "$inc": {"version": 1}}, session=s)
     except Exception as exc:
@@ -482,15 +552,22 @@ async def compute_run(run_id: str, p: Principal, ip: str | None) -> dict:
                 after={"headcount": totals["headcount"], "blocking_exceptions": blocking}, ip=ip)
     await publish("payroll.run.computed", {"run_id": run_id, "period": run["period"], "facility_id": run.get("facility_id"),
                                            "headcount": totals["headcount"], "blocking_exceptions": blocking})
-    checkers = [u for u in await users_with_role("finance_approver", run.get("facility_id")) if u not in makers(run) | {p.user_id}]
-    await notify("payroll.run.awaiting_approval", user_ids=checkers, channels=("in_app", "email"),
-                 title="Payroll run awaiting approval", body=f"{run['period']} ({run['run_type']})",
-                 data={"run_id": run_id}, dedupe_key=f"payroll-await-{run_id}-{utcnow():%Y%m%d%H%M%S}")
+    if run.get("wizard"):  # step-by-step runs tell Finance only when the payroll officer submits
+        return await get_run(run_id)
+    await notify_checkers(run, p)
     if blocking:
         await notify("payroll.run.exceptions", user_ids=[run["maker_id"]], channels=("in_app", "email"),
                      title="Payroll exceptions need fixing", body=f"{blocking} blocking exception(s) in {run['period']}",
                      data={"run_id": run_id}, dedupe_key=f"payroll-exc-{run_id}-{utcnow():%Y%m%d%H%M%S}")
     return await get_run(run_id)
+
+
+async def notify_checkers(run: dict, p: Principal) -> None:
+    run_id = run["_id"]
+    checkers = [u for u in await users_with_role("finance_approver", run.get("facility_id")) if u not in makers(run) | {p.user_id}]
+    await notify("payroll.run.awaiting_approval", user_ids=checkers, channels=("in_app", "email"),
+                 title="Payroll run awaiting approval", body=f"{run['period']} ({run['run_type']})",
+                 data={"run_id": run_id}, dedupe_key=f"payroll-await-{run_id}-{utcnow():%Y%m%d%H%M%S}")
 
 
 # ---- approve / reject / lock -------------------------------------------------------------------------------
@@ -500,6 +577,8 @@ async def approve_run(run_id: str, p: Principal, comment: str | None, ip: str | 
     ensure_status(run, ("computed",), "approve")
     if p.user_id in makers(run):
         raise BusinessRuleError("The maker of a run cannot approve it", code="SELF_APPROVAL_FORBIDDEN", status_code=403)
+    if run.get("wizard") and not run.get("submitted_at"):
+        raise BusinessRuleError("The payroll officer has not submitted this run yet", code="NOT_SUBMITTED")
     if run.get("blocking_exceptions"):
         raise BusinessRuleError(f"{run['blocking_exceptions']} blocking exception(s) must be fixed and the run recomputed",
                                 code="BLOCKING_EXCEPTIONS", details=[x for x in run["exceptions"] if x.get("blocking")][:50])
@@ -524,6 +603,7 @@ async def reject_run(run_id: str, p: Principal, reason: str, ip: str | None) -> 
     if p.user_id in makers(run):
         raise BusinessRuleError("The maker of a run cannot review it", code="SELF_APPROVAL_FORBIDDEN", status_code=403)
     await db.payroll_runs.update_one({"_id": run_id}, {"$set": {"status": "returned", "return_reason": reason, "checker_id": None,
+                                                               "submitted_at": None, "submitted_by": None,
                                                                "returned_by": p.user_id, "returned_at": utcnow()}, "$inc": {"version": 1}})
     await audit("payroll.run.return", "payroll_run", run_id, actor_id=p.user_id, after={"reason": reason}, ip=ip)
     await notify("payroll.run.returned", user_ids=list(makers(run)), title="Payroll run returned for correction", body=reason,
@@ -538,6 +618,7 @@ async def cancel_run(run_id: str, p: Principal, reason: str, ip: str | None) -> 
     await db.payroll_runs.update_one({"_id": run_id}, {"$set": {"status": "cancelled", "active_key": None, "cancel_reason": reason,
                                                                "cancelled_by": p.user_id, "cancelled_at": utcnow()}})
     await db.payroll_run_employees.update_many({"run_id": run_id}, {"$set": {"run_status": "cancelled"}})
+    await bonus_svc.release_run(run_id)
     await audit("payroll.run.cancel", "payroll_run", run_id, actor_id=p.user_id, after={"reason": reason}, ip=ip)
     return await get_run(run_id)
 
@@ -556,7 +637,7 @@ async def lock_run(run_id: str, p: Principal, ip: str | None) -> dict:
         if not res.modified_count:
             raise Conflict("Run changed concurrently; reload", code="VERSION_CONFLICT")
         await db.payroll_run_employees.update_many({"run_id": run_id}, {"$set": {"run_status": "locked"}}, session=s)
-        if run["run_type"] == "regular":
+        if run["run_type"] == "regular" and (not run.get("batch_id") or await _all_batches_paid(run, s)):
             await db.period_locks.insert_one({"_id": new_id(), "module": "payroll", "period": run["period"],
                                               "period_end": run["period_end"], "facility_id": run.get("facility_id"),
                                               "run_id": run_id, "locked_by": p.user_id, "locked_at": now}, session=s)
@@ -586,6 +667,16 @@ async def lock_run(run_id: str, p: Principal, ip: str | None) -> dict:
     except Exception:
         log.exception("register generation failed for run %s", run_id)
     return await get_run(run_id)
+
+
+async def _all_batches_paid(run: dict, session=None) -> bool:
+    """A month is closed for everyone only when every active batch with employees has a locked run for it."""
+    active = {b["_id"] for b in await db.payroll_batches.find({"active": {"$ne": False}}, {"_id": 1}).to_list(None)}
+    used = set(await db.payroll_batch_members.distinct("batch_id", {"batch_id": {"$in": list(active)}}))
+    done = {r["batch_id"] for r in await db.payroll_runs.find(
+        {"period": run["period"], "run_type": "regular", "batch_id": {"$in": list(used)},
+         "$or": [{"status": {"$in": list(FROZEN)}}, {"_id": run["_id"]}]}, {"batch_id": 1}, session=session).to_list(None)}
+    return used <= done
 
 
 async def _post_lock_effects(run: dict, results: list[dict], _p: Principal, session=None) -> None:
@@ -643,8 +734,9 @@ async def generate_payslip_pdfs(run_id: str, actor_id: str | None, *, force: boo
     q = {"run_id": run_id} if force else {"run_id": run_id, "pdf_file_id": None}
     n = 0
     emp_ids = []
+    template = ((await db.system_settings.find_one({"key": "payslip_template"})) or {}).get("value", {}).get("template", "standard")
     async for slip in db.payslips.find(q):
-        data = render_payslip(slip, await _payslip_header(slip))
+        data = render_payslip(slip, await _payslip_header(slip), template)
         f = await files.save_bytes(data, filename=f"payslip-{slip['period']}-{slip['employee_id']}.pdf", content_type="application/pdf",
                                    owner_type="payslip", owner_id=slip["_id"], uploaded_by=actor_id)
         await db.payslips.update_one({"_id": slip["_id"]}, {"$set": {"pdf_file_id": f["_id"], "pdf_generated_at": utcnow()}})

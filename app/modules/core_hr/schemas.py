@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import datetime as dt
 
-from pydantic import BaseModel, EmailStr, Field
+from typing import Literal
+
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 EMPLOYMENT_TYPES = ("permanent", "contract", "visiting_consultant", "locum", "intern", "trainee", "outsourced")
 LIFECYCLE_STATES = ("pre_boarding", "probation", "confirmed", "on_notice", "suspended", "separated")
@@ -15,13 +17,38 @@ class EmergencyContact(BaseModel):
     phone: str
 
 
+MARITAL_STATUSES = ("married", "unmarried", "divorced", "widowed")
+WORK_PREFERENCES = ("office", "remote", "hybrid")
+DEFAULT_EMPLOYEE_CATEGORIES = ["Clinical", "Nursing", "Paramedical", "Administrative", "Support", "Management"]
+EMPLOYEE_CODE_RE = r"^[A-Za-z0-9][A-Za-z0-9/_-]{1,29}$"
+# employment fields HR may change without the core-edit permission (descriptive, not payroll/org relevant)
+NONCORE_EMPLOYMENT_FIELDS = frozenset({"category", "job_title", "job_description", "asset_description", "reports_view",
+                                       "work_preference", "sub_department_id"})
+
+
+def normalize_marital_status(v):
+    """'' -> None; legacy 'single' -> 'unmarried'; otherwise one of MARITAL_STATUSES."""
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return None
+    s = str(v).strip().lower()
+    s = "unmarried" if s == "single" else s
+    if s not in MARITAL_STATUSES:
+        raise ValueError(f"marital_status must be one of {MARITAL_STATUSES}")
+    return s
+
+
+def _blank_none(v):
+    return None if isinstance(v, str) and not v.strip() else v
+
+
 class AddressIn(BaseModel):
-    line1: str
+    line1: str | None = None
     line2: str | None = None
     city: str | None = None
     state: str | None = None
     postal_code: str | None = None
     country: str = "IN"
+    notes: str | None = Field(None, max_length=1000)
 
 
 class IdentityIn(BaseModel):
@@ -33,9 +60,14 @@ class IdentityIn(BaseModel):
     gender: str = Field(..., pattern="^(male|female|other|undisclosed)$")
     blood_group: str | None = None
     nationality: str | None = "IN"
-    marital_status: str | None = None
+    marital_status: str | None = Field(None, description=f"one of {MARITAL_STATUSES} ('single' is read as unmarried)")
+    father_name: str | None = Field(None, max_length=120)
+    mother_name: str | None = Field(None, max_length=120)
     national_id: str | None = Field(None, description="Encrypted at rest, masked on read")
     photo_file_id: str | None = None
+
+    _marital = field_validator("marital_status", mode="before")(normalize_marital_status)
+    _blank = field_validator("father_name", "mother_name", mode="before")(_blank_none)
 
 
 class ContactIn(BaseModel):
@@ -60,6 +92,17 @@ class EmploymentIn(BaseModel):
     probation_months: int | None = Field(None, ge=0, le=24)
     notice_days: int | None = Field(None, ge=0, le=365)
     cost_center: str | None = None
+    sub_department_id: str | None = Field(None, description="A department whose parent_department_id is department_id")
+    category: str | None = Field(None, max_length=60, description="Free text, e.g. Clinical / Nursing / Support")
+    job_title: str | None = Field(None, max_length=120, description="Shown as Job Title; falls back to the designation name")
+    job_description: str | None = Field(None, max_length=2000)
+    asset_description: str | None = Field(None, max_length=2000)
+    reports_view: bool = False
+    work_preference: Literal["office", "remote", "hybrid"] | None = None
+    employee_code: str | None = Field(None, description="Alias of EmployeeCreate.employee_code (top level wins)")
+
+    _blank = field_validator("sub_department_id", "category", "job_title", "job_description", "asset_description",
+                             "work_preference", "employee_code", "manager_id", mode="before")(_blank_none)
 
 
 class ClinicalIn(BaseModel):
@@ -86,6 +129,9 @@ class EmployeeCreate(BaseModel):
     custom_fields: dict = Field(default_factory=dict)
     override_duplicate_reason: str | None = Field(None, description="Required to proceed past a fuzzy duplicate warning")
     rehire_of: str | None = None
+    employee_code: str | None = Field(None, description=f"Optional manual code ({EMPLOYEE_CODE_RE}), unique; kept on activation")
+
+    _blank = field_validator("employee_code", mode="before")(_blank_none)
 
 
 class EmployeePatch(BaseModel):
@@ -95,6 +141,7 @@ class EmployeePatch(BaseModel):
     clinical: dict | None = None
     statutory: dict | None = None
     custom_fields: dict | None = None
+    employee_code: str | None = Field(None, description="Manual code; changeable only before activation (core edit)")
     version: int | None = None
 
 

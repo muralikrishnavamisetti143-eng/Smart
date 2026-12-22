@@ -109,6 +109,36 @@ def _excluded(params: dict, employment_type: str | None) -> bool:
     return bool(employment_type and employment_type in (params.get("exclude_employment_types") or []))
 
 
+HRA_PERCENT = {"metro": Decimal("50"), "non_metro": Decimal("40")}
+PF_DEFAULT_CEILING = Decimal("15000")
+
+
+def hra_percent(settings: dict | None) -> Decimal | None:
+    """HRA % of BASIC the employee's payroll settings ask for (None = as the structure defines it)."""
+    s = settings or {}
+    mode = s.get("hra_mode") or "structure"
+    if mode in HRA_PERCENT:
+        return HRA_PERCENT[mode]
+    if mode == "custom" and s.get("hra_percent") is not None:
+        return dec(s["hra_percent"])
+    return None
+
+
+def apply_settings(components: list[dict], settings: dict | None) -> list[dict]:
+    """Per-employee HRA mode: HRA becomes `pct`% of BASIC. A balancing component (method 'balance') absorbs the
+    difference, so CTC stays the same when the structure has one. Needs BASIC evaluated before HRA."""
+    pct = hra_percent(settings)
+    if pct is None:
+        return components
+    basic = next((c for c in components if c["code"] == "BASIC"), None)
+    out_: list[dict] = []
+    for c in components:
+        if c["code"] == "HRA" and basic is not None and basic.get("order", 0) < c.get("order", 0):
+            c = {**c, "method": "percent", "percent": pct, "of_component": "BASIC", "formula": None, "amount": None}
+        out_.append(c)
+    return out_
+
+
 def slab_tax(income: Decimal, slabs: list[dict]) -> Decimal:
     """Progressive tax: each slab {min, max (None = no upper bound), rate %} taxes the income inside it."""
     tax = ZERO
@@ -121,7 +151,8 @@ def slab_tax(income: Decimal, slabs: list[dict]) -> Decimal:
     return tax
 
 
-def annual_tax(taxable: Decimal, regime: dict) -> Decimal:
+def annual_tax_parts(taxable: Decimal, regime: dict) -> tuple[Decimal, Decimal, Decimal]:
+    """(total, surcharge, cess) of the annual tax; total already includes surcharge and cess."""
     tax = slab_tax(max(ZERO, taxable), regime.get("slabs") or [])
     rebate = regime.get("rebate") or {}
     if rebate and taxable <= dec(rebate.get("max_income")):
@@ -131,27 +162,45 @@ def annual_tax(taxable: Decimal, regime: dict) -> Decimal:
         if taxable > dec(s.get("min_income")):
             surcharge = tax * dec(s.get("rate")) / HUNDRED
     tax += surcharge
-    return tax + tax * dec(regime.get("cess_rate")) / HUNDRED
+    cess = tax * dec(regime.get("cess_rate")) / HUNDRED
+    return tax + cess, surcharge, cess
+
+
+def annual_tax(taxable: Decimal, regime: dict) -> Decimal:
+    return annual_tax_parts(taxable, regime)[0]
 
 
 def statutory_lines(lines: list[dict], statutory: dict[str, dict], *, month: int, employment_type: str | None,
-                    quantum: Decimal, tds_ctx: dict, exceptions: list[dict]) -> tuple[list[dict], dict]:
+                    quantum: Decimal, tds_ctx: dict, exceptions: list[dict],
+                    settings: dict | None = None) -> tuple[list[dict], dict]:
+    """`settings` = the employee's stored payroll settings (missing keys -> statutory config behaviour)."""
     out: list[dict] = []
     info: dict = {}
+    st = settings or {}
     gross = sum((ln["amount"] for ln in lines if ln["type"] == "earning"), ZERO)
 
     pf = statutory.get("PF")
-    if pf and not _excluded(pf, employment_type):
-        wage = _flag_sum(lines, "pf_applicable")
+    if pf and not _excluded(pf, employment_type) and st.get("pf_enabled", True) is not False:
+        raw = _flag_sum(lines, "pf_applicable")
         ceiling = opt_dec(pf.get("wage_ceiling"))
-        if ceiling is not None and pf.get("cap_at_ceiling", True):
-            wage = min(wage, ceiling)
-        if wage > 0:
-            ee = rnd(wage * dec(pf.get("employee_rate")) / HUNDRED, quantum)
-            er = rnd(wage * dec(pf.get("employer_rate")) / HUNDRED, quantum)
-            out.append(_line("PF_EE", "Provident Fund", "deduction", ee, source="statutory"))
-            out.append(_line("PF_ER", "PF (employer)", "employer_contribution", er, source="statutory"))
-            info["pf_wage"] = wage
+        default_capped = ceiling is not None and pf.get("cap_at_ceiling", True)
+
+        def _wage(mode: str | None) -> Decimal:
+            capped = default_capped if mode not in ("actual", "capped") else mode == "capped"
+            return min(raw, ceiling if ceiling is not None else PF_DEFAULT_CEILING) if capped else raw
+
+        wage_ee, wage_er = _wage(st.get("employee_pf")), _wage(st.get("employer_pf"))
+        rate = opt_dec(st.get("pf_rate"))
+        ee_rate = rate if rate is not None else dec(pf.get("employee_rate"))
+        er_rate = rate if rate is not None else dec(pf.get("employer_rate"))
+        if wage_ee > 0 or wage_er > 0:
+            ee = rnd(wage_ee * ee_rate / HUNDRED, quantum)
+            er = rnd(wage_er * er_rate / HUNDRED, quantum)
+            if ee > 0:
+                out.append(_line("PF_EE", "Provident Fund", "deduction", ee, source="statutory"))
+            if er > 0:
+                out.append(_line("PF_ER", "PF (employer)", "employer_contribution", er, source="statutory"))
+            info["pf_wage"] = wage_ee
 
     esi = statutory.get("ESI")
     if esi and not _excluded(esi, employment_type):
@@ -166,7 +215,11 @@ def statutory_lines(lines: list[dict], statutory: dict[str, dict], *, month: int
             info["esi_wage"] = wage
 
     pt = statutory.get("PT")
-    if pt and not _excluded(pt, employment_type):
+    pt_on = st.get("pt_enabled", True) is not False and not (pt and _excluded(pt, employment_type))
+    if pt_on and st.get("pt_amount") is not None:   # per-employee fixed monthly PT
+        if dec(st["pt_amount"]) > 0:
+            out.append(_line("PT", "Professional Tax", "deduction", rnd(dec(st["pt_amount"]), quantum), source="statutory"))
+    elif pt and pt_on:
         for s in pt.get("slabs") or []:
             hi = opt_dec(s.get("max"))
             if gross >= dec(s.get("min")) and (hi is None or gross <= hi):
@@ -187,7 +240,7 @@ def statutory_lines(lines: list[dict], statutory: dict[str, dict], *, month: int
     taxable_month = _flag_sum(lines, "taxable")
     info["taxable"] = taxable_month
     tds = statutory.get("TDS")
-    if tds and not _excluded(tds, employment_type):
+    if tds and not _excluded(tds, employment_type) and st.get("tds_enabled", True) is not False:
         regime_key = tds_ctx.get("regime") or tds.get("default_regime")
         regime = (tds.get("regimes") or {}).get(regime_key)
         if not regime:
@@ -201,10 +254,11 @@ def statutory_lines(lines: list[dict], statutory: dict[str, dict], *, month: int
             projected -= dec(regime.get("standard_deduction"))
             if regime.get("allow_exemptions"):
                 projected -= dec(tds_ctx.get("exemptions"))
-            annual = annual_tax(max(ZERO, projected), regime)
+            annual, surcharge, cess = annual_tax_parts(max(ZERO, projected), regime)
             due = max(ZERO, annual - dec(tds_ctx.get("ytd_tds")))
             amt = rnd(due / months_left, quantum)
-            info.update(tds_projected_income=rnd(projected, quantum), tds_annual=rnd(annual, quantum), tds_regime=regime_key)
+            info.update(tds_projected_income=rnd(projected, quantum), tds_annual=rnd(annual, quantum), tds_regime=regime_key,
+                        tds_surcharge_annual=rnd(surcharge, quantum), tds_cess_annual=rnd(cess, quantum))
             if amt > 0:
                 out.append(_line("TDS", "Income Tax (TDS)", "deduction", amt, source="statutory"))
     return out, info
@@ -212,12 +266,13 @@ def statutory_lines(lines: list[dict], statutory: dict[str, dict], *, month: int
 
 def compute(*, components: list[dict], ctc_annual: Decimal, inputs: dict, statutory: dict[str, dict], tds_ctx: dict,
             quantum: Decimal, month: int, employment_type: str | None, divisor: Decimal,
-            defer_emi: bool = True) -> dict:
+            defer_emi: bool = True, settings: dict | None = None) -> dict:
     exceptions: list[dict] = []
     payable = dec(inputs.get("payable_days"))
     factor = (payable / divisor) if divisor > 0 else ZERO
     factor = min(factor, Decimal("1"))
     variables = variables_from_inputs(inputs, ctc_annual, factor)
+    components = apply_settings(components, settings)
     lines, full = structure_lines(components, variables, factor, quantum, exceptions)
 
     # input-fed earnings / deductions (amounts already approved upstream)
@@ -255,8 +310,17 @@ def compute(*, components: list[dict], ctc_annual: Decimal, inputs: dict, statut
                            flags={"taxable": bool(adj.get("taxable", typ == "earning"))}, ref=adj.get("id")))
 
     stat, info = statutory_lines(lines, statutory, month=month, employment_type=employment_type, quantum=quantum,
-                                 tds_ctx=tds_ctx, exceptions=exceptions)
+                                 tds_ctx=tds_ctx, exceptions=exceptions, settings=settings)
     lines.extend(stat)
+
+    # bonuses / incentives: paid on top, taxed at their own flat rate (outside the regular TDS projection / PT slab)
+    for b in inputs.get("bonuses") or []:
+        amt = rnd(dec(b["amount"]), quantum)
+        if amt > 0:
+            lines.append(_line("BONUS", b.get("bonus_type") or "Bonus", "earning", amt, source="bonus", ref=b.get("id")))
+        tax = rnd(dec(b.get("tax_amount")), quantum)
+        if tax > 0:
+            lines.append(_line("BONUS_TAX", "Bonus tax", "deduction", tax, source="bonus", ref=b.get("id")))
 
     gross = sum((ln["amount"] for ln in lines if ln["type"] == "earning"), ZERO)
     deductions = sum((ln["amount"] for ln in lines if ln["type"] == "deduction"), ZERO)

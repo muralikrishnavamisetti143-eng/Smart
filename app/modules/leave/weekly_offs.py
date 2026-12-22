@@ -32,12 +32,18 @@ register_indexes("weekly_off_patterns", [IndexModel([("facility_id", ASCENDING),
 APPLIES_TO = "^(all|clinical|non_clinical|support)$"
 
 
+SCHEDULE_HELP = ("Work Schedule grid: 5 rows (1st..5th week of the month) x 7 columns (Sun..Sat), each 'full', 'half' "
+                 "or 'off'. Week n of the month = days 7(n-1)+1 .. 7n, so '2nd Saturday' is row 1, column 6.")
+
+
 class WeeklyOffIn(BaseModel):
     name: str = Field(..., min_length=2, max_length=80)
     facility_id: str
     applies_to: str = Field("all", pattern=APPLIES_TO)
-    days: list[int] = Field(..., min_length=1, max_length=7, description="0 = Sunday ... 6 = Saturday")
+    days: list[int] = Field(default_factory=list, max_length=7, description="0 = Sunday ... 6 = Saturday")
     shift_aware: bool = True
+    description: str | None = Field(None, max_length=300)
+    schedule: list[list[str]] | None = Field(None, description=SCHEDULE_HELP)
 
 
 class WeeklyOffPatch(BaseModel):
@@ -45,6 +51,8 @@ class WeeklyOffPatch(BaseModel):
     applies_to: str | None = Field(None, pattern=APPLIES_TO)
     days: list[int] | None = Field(None, min_length=1, max_length=7)
     shift_aware: bool | None = None
+    description: str | None = Field(None, max_length=300)
+    schedule: list[list[str]] | None = Field(None, description=SCHEDULE_HELP)
     status: str | None = Field(None, pattern="^(active|inactive)$")
 
 
@@ -56,9 +64,23 @@ def _check_days(days: list[int]) -> list[int]:
     return sorted(days)
 
 
+def _check_schedule(schedule: list[list[str]]) -> tuple[list[list[str]], list[int]]:
+    """Validate the grid; return it with the weekdays that are off in every week (the simple `days` list)."""
+    if len(schedule) != 5 or any(len(r) != 7 for r in schedule) or any(c not in ("full", "half", "off") for r in schedule for c in r):
+        raise BusinessRuleError("schedule must be 5 weeks x 7 days of full / half / off", code="VALIDATION_ERROR")
+    if any(all(c == "off" for c in r) for r in schedule):
+        raise BusinessRuleError("Every week needs at least one working day", code="VALIDATION_ERROR")
+    return schedule, [d for d in range(7) if all(r[d] == "off" for r in schedule)]
+
+
+def _grid_from_days(days: list[int]) -> list[list[str]]:
+    return [["off" if d in days else "full" for d in range(7)] for _ in range(5)]
+
+
 def _view(doc: dict) -> dict:
     d = out(doc)
     d["status"] = "active" if doc.get("active", True) else "inactive"
+    d["schedule"] = doc.get("schedule") or _grid_from_days(doc.get("days") or [])
     return d
 
 
@@ -69,15 +91,20 @@ async def sync_policy(facility_id: str, actor: str | None) -> None:
     today = today_local().isoformat()
     same = {"key": "leave.general", "scope": "facility", "scope_ref": facility_id}
     current, _ = await policy.resolve("leave.general", facility_id=facility_id)
+    grid = None
     if pat:
         weekly = sorted((d + 6) % 7 for d in pat["days"])  # Sun-based (UI) -> Mon-based (policy)
+        sched = pat.get("schedule")
+        if sched and sched != _grid_from_days(pat["days"]):
+            grid = sched  # week-of-month or half days: the grid decides (calendar.is_weekly_off)
     else:  # no facility pattern: fall back to the group value
         group = await db.policies.find_one({"key": "leave.general", "scope": "group", "active": True,
                                             "effective_from": {"$lte": today}}, sort=[("effective_from", DESCENDING)])
         weekly = ((group or {}).get("value") or {}).get("weekly_offs", policy.DEFAULTS["leave.general"]["weekly_offs"])
-    if current.get("weekly_offs") == weekly:
+        grid = ((group or {}).get("value") or {}).get("weekly_off_grid")
+    if current.get("weekly_offs") == weekly and current.get("weekly_off_grid") == grid:
         return
-    value = {**current, "weekly_offs": weekly}
+    value = {**current, "weekly_offs": weekly, "weekly_off_grid": grid}
     existing = await db.policies.find_one({**same, "effective_from": today, "active": True})
     if existing:
         await db.policies.update_one({"_id": existing["_id"]}, {"$set": {"value": value, "updated_at": utcnow(), "updated_by": actor}})
@@ -107,7 +134,17 @@ async def list_patterns(facility_id: str | None = None, include_inactive: bool =
 async def create_pattern(body: WeeklyOffIn, request: Request, p: Principal = Depends(require("holiday.configure"))):
     if not await db.facilities.find_one({"_id": body.facility_id}, {"_id": 1}):
         raise BusinessRuleError("Unknown facility", code="VALIDATION_ERROR")
-    doc = stamp_new({"_id": new_id(), **body.model_dump(), "days": _check_days(body.days), "active": True}, p.user_id)
+    data = body.model_dump()
+    if body.schedule:
+        data["schedule"], data["days"] = _check_schedule(body.schedule)
+        if data["days"]:
+            _check_days(data["days"])
+    else:
+        if not body.days:
+            raise BusinessRuleError("Choose the weekly-off days", code="VALIDATION_ERROR")
+        data["days"] = _check_days(body.days)
+        data["schedule"] = _grid_from_days(data["days"])
+    doc = stamp_new({"_id": new_id(), **data, "active": True}, p.user_id)
     doc.setdefault("updated_at", utcnow())
     await db.weekly_off_patterns.insert_one(doc)
     await audit("leave.weekly_off.create", "weekly_off_pattern", doc["_id"], actor_id=p.user_id, after=doc, ip=client_ip(request))
@@ -119,8 +156,11 @@ async def create_pattern(body: WeeklyOffIn, request: Request, p: Principal = Dep
 async def update_pattern(pattern_id: str, body: WeeklyOffPatch, request: Request, p: Principal = Depends(require("holiday.configure"))):
     before = await get_or_404(db.weekly_off_patterns, pattern_id, "Weekly-off pattern")
     changes = {k: v for k, v in body.model_dump(exclude={"status"}).items() if v is not None}
-    if "days" in changes:
+    if "schedule" in changes:
+        changes["schedule"], changes["days"] = _check_schedule(changes["schedule"])
+    elif "days" in changes:
         changes["days"] = _check_days(changes["days"])
+        changes["schedule"] = _grid_from_days(changes["days"])
     if body.status is not None:
         changes["active"] = body.status == "active"
     if not changes:

@@ -318,7 +318,7 @@ async def delete_master(type_: str, value_id: str, request: Request, p: Principa
 # ---- system settings ---------------------------------------------------------------
 SETTING_KEYS = {"branding", "localisation", "currency", "timezone", "fiscal_year", "date_format",
                 "security.password", "security.session", "security.mfa", "notifications", "retention",
-                "employee_code", "security"}
+                "employee_code", "security", "payslip_template"}
 
 
 @router.get("/settings")
