@@ -1,8 +1,8 @@
-import { forwardRef, useId, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { cloneElement, forwardRef, isValidElement, useId, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { cn } from '@/lib/utils';
 
 const base =
-  'field-control block rounded-lg border border-slate-300 bg-white px-3 text-sm text-ink placeholder:text-slate-400 shadow-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 disabled:bg-slate-50 disabled:text-slate-500';
+  'field-control block rounded-lg border border-slate-300/80 bg-white px-3 text-sm text-ink placeholder:text-slate-400 shadow-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 disabled:bg-slate-50 disabled:text-slate-500';
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean }>(
   function Input({ className, invalid, ...rest }, ref) {
@@ -52,6 +52,8 @@ export const Checkbox = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInp
 );
 
 /** Label + control + help/error. Pass the control as children. */
+const LINKABLE = new Set<unknown>([Input, Textarea, Select, 'input', 'select', 'textarea']);
+
 export function Field({
   label,
   required,
@@ -69,15 +71,23 @@ export function Field({
   className?: string;
   htmlFor?: string;
 }) {
+  // Link the label to a single Input / Select / Textarea child automatically (screen readers, getByLabel).
+  const autoId = useId();
+  let control = children;
+  let forId = htmlFor;
+  if (!forId && isValidElement<{ id?: string }>(children) && LINKABLE.has(children.type)) {
+    forId = children.props.id ?? autoId;
+    if (!children.props.id) control = cloneElement(children, { id: forId });
+  }
   return (
     <div className={cn('space-y-1.5', className)}>
       {label && (
-        <label htmlFor={htmlFor} className="block text-xs font-medium text-ink-soft">
+        <label htmlFor={forId} className="block text-xs font-medium text-ink-soft">
           {label}
           {required && <span className="ml-0.5 text-red-500">*</span>}
         </label>
       )}
-      {children}
+      {control}
       {error ? <p className="text-xs text-red-600" role="alert">{error}</p> : hint ? <p className="text-xs text-ink-muted">{hint}</p> : null}
     </div>
   );

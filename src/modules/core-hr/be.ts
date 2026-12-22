@@ -17,7 +17,30 @@ import {
   type LifecycleAction,
   type LifecycleState,
   type OrgChartNode,
+  type PostalAddress,
+  type WorkPreference,
 } from './types';
+
+/** Backend address incl. the optional notes line (contract C). */
+type BeAddressFull = BeAddress & { notes?: string | null };
+
+/** Extra employment keys (contract C) not in the shared BeEmployee shape. */
+interface BeEmploymentExtra {
+  sub_department_id?: string | null;
+  category?: string | null;
+  job_title?: string | null;
+  job_description?: string | null;
+  asset_description?: string | null;
+  reports_view?: boolean | null;
+  work_preference?: WorkPreference | null;
+  employee_code?: string | null;
+}
+
+const toPostal = (a?: BeAddressFull | string | null): PostalAddress | null => {
+  if (!a) return null;
+  if (typeof a === 'string') return { line1: a, line2: '', city: '', state: '', postalCode: '', notes: '' };
+  return { line1: a.line1 ?? '', line2: a.line2 ?? '', city: a.city ?? '', state: a.state ?? '', postalCode: a.postal_code ?? '', notes: a.notes ?? '' };
+};
 
 type Dicts = Awaited<ReturnType<typeof orgDictionaries>>;
 
@@ -136,8 +159,23 @@ export function toDetail(e: BeEmployeeDetail, d: Dicts): EmployeeDetail {
   const clinical = e.clinical && Object.values(e.clinical).some((v) => (Array.isArray(v) ? v.length : !!v)) ? e.clinical : null;
   const viewer = e.viewer ?? { can_edit_core: false, can_edit_personal: false, can_view_sensitive: false, can_lifecycle: false, lifecycle_initiate_only: false, is_self: false };
   const grade = emp.grade_id ? d.grade.get(emp.grade_id) : undefined;
+  const ex = emp as unknown as BeEmploymentExtra;
+  const idx = i as unknown as { father_name?: string | null; mother_name?: string | null };
   return {
     ...base,
+    fatherName: idx.father_name ?? undefined,
+    motherName: idx.mother_name ?? undefined,
+    category: ex.category ?? undefined,
+    subDepartmentId: ex.sub_department_id ?? null,
+    jobTitle: ex.job_title || d.desig.get(emp.designation_id)?.name || undefined,
+    jobDescription: ex.job_description ?? undefined,
+    assetDescription: ex.asset_description ?? undefined,
+    reportsView: !!ex.reports_view,
+    workPreference: ex.work_preference ?? null,
+    employeeCode: e.employee_code ?? ex.employee_code ?? null,
+    presentAddress: toPostal(e.contact?.present_address as BeAddressFull | string | undefined),
+    permanentAddress: toPostal(e.contact?.permanent_address as BeAddressFull | string | undefined),
+    statutory: viewer.can_view_sensitive && e.statutory ? { pan: e.statutory.pan ?? null, uan: e.statutory.uan ?? null, pfNo: e.statutory.pf_no ?? null, esiNo: e.statutory.esi_no ?? null } : null,
     title: i.title,
     first_name: i.first_name,
     middle_name: i.middle_name,
@@ -214,7 +252,37 @@ const blank = (v?: string | null) => (v === undefined || v === null || String(v)
 const addr = (v?: string) => (blank(v) ? ({ line1: v!.trim() } as BeAddress) : undefined);
 const clean = <T extends Record<string, unknown>>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 
+const ADDRESS_KEYS = ['line1', 'line2', 'city', 'state', 'postal_code', 'notes'] as const;
+
+/** Structured address from the form; undefined when every part is blank. */
+function structuredAddress(p: { line1?: string; line2?: string; city?: string; state?: string; postal_code?: string; notes?: string }): BeAddressFull | undefined {
+  const a = clean({ line1: blank(p.line1), line2: blank(p.line2), city: blank(p.city), state: blank(p.state), postal_code: blank(p.postal_code), notes: blank(p.notes) });
+  return Object.keys(a).length ? (a as BeAddressFull) : undefined;
+}
+
+function addresses(v: EmployeeFormValues) {
+  const present =
+    structuredAddress({ line1: v.present_line1, line2: v.present_line2, city: v.present_city, state: v.present_state, postal_code: v.present_postal_code, notes: v.present_notes }) ??
+    addr(v.present_address);
+  let permanent: BeAddressFull | undefined;
+  if (v.permanent_same) {
+    if (present) {
+      const { notes: _notes, ...rest } = present as BeAddressFull;
+      permanent = rest;
+    }
+  } else {
+    permanent =
+      structuredAddress({ line1: v.permanent_line1, line2: v.permanent_line2, city: v.permanent_city, state: v.permanent_state, postal_code: v.permanent_postal_code }) ??
+      addr(v.permanent_address);
+  }
+  return { present, permanent };
+}
+
+const upper = (s?: string) => blank(s)?.toUpperCase().replace(/\s+/g, '');
+
 export function toBeSections(v: EmployeeFormValues) {
+  const { present, permanent } = addresses(v);
+  const statutory = clean({ pan: upper(v.pan), uan: blank(v.uan)?.replace(/\s+/g, ''), pf_no: upper(v.pf_no), esi_no: blank(v.esi_no)?.replace(/\s+/g, '') });
   const qualifications = blank(v.qualifications)
     ?.split(',')
     .map((s) => s.trim())
@@ -232,15 +300,17 @@ export function toBeSections(v: EmployeeFormValues) {
       blood_group: blank(v.blood_group),
       nationality: blank(v.nationality),
       marital_status: blank(v.marital_status),
-      national_id: blank(v.national_id),
+      national_id: blank(v.national_id)?.replace(/\s+/g, ''),
+      father_name: blank(v.father_name),
+      mother_name: blank(v.mother_name),
     }),
     contact: clean({
       personal_phone: blank(v.phone),
       official_phone: blank(v.official_phone),
       personal_email: blank(v.personal_email),
       official_email: blank(v.work_email),
-      present_address: addr(v.present_address),
-      permanent_address: addr(v.permanent_address),
+      present_address: present,
+      permanent_address: permanent,
       emergency: blank(v.emergency_name) ? [clean({ name: v.emergency_name.trim(), relationship: blank(v.emergency_relation), phone: v.emergency_phone?.trim() })] : undefined,
     }),
     employment: clean({
@@ -253,10 +323,26 @@ export function toBeSections(v: EmployeeFormValues) {
       manager_id: blank(v.reporting_manager_id),
       probation_months: blank(v.probation_months) ? Number(v.probation_months) : undefined,
       notice_days: blank(v.notice_period_days) ? Number(v.notice_period_days) : undefined,
+      sub_department_id: blank(v.sub_department_id),
+      category: blank(v.category),
+      job_title: blank(v.job_title),
+      job_description: blank(v.job_description),
+      asset_description: blank(v.asset_description),
+      reports_view: v.reports_view === undefined ? undefined : !!v.reports_view,
+      work_preference: blank(v.work_preference),
+      employee_code: upper(v.employee_code),
     }),
     clinical: Object.keys(clinical).length ? clinical : undefined,
+    statutory: Object.keys(statutory).length ? statutory : undefined,
   };
 }
+
+/** Fields that may be emptied on edit: sent as null when the stored value is set and the form is blank. */
+const CLEARABLE: Record<string, string[]> = {
+  identity: ['middle_name', 'father_name', 'mother_name'],
+  contact: ['official_phone'],
+  employment: ['sub_department_id', 'job_title', 'job_description', 'asset_description'],
+};
 
 /** Body for POST /employees. */
 export function toCreateBody(v: EmployeeFormValues, overrideReason?: string) {
@@ -264,8 +350,16 @@ export function toCreateBody(v: EmployeeFormValues, overrideReason?: string) {
   return clean({ ...s, override_duplicate_reason: overrideReason });
 }
 
+const isAddress = (x: unknown) => !!x && typeof x === 'object' && !Array.isArray(x) && ADDRESS_KEYS.some((k) => k in (x as object));
 const same = (a: unknown, b: unknown) => {
-  const norm = (x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) && 'line1' in (x as object) ? addressText(x as BeAddress) : x ?? null);
+  const anyAddress = isAddress(a) || isAddress(b);
+  const norm = (x: unknown) => {
+    if (anyAddress && (typeof x === 'string' || isAddress(x))) {
+      const o = (typeof x === 'string' ? { line1: x } : x) as Record<string, unknown>;
+      return Object.fromEntries(ADDRESS_KEYS.map((k) => [k, (o[k] as string) || null]));
+    }
+    return x ?? null;
+  };
   if (Array.isArray(a) || Array.isArray(b)) {
     const pick = (l: unknown) => ((l as BeEmergency[] | undefined) ?? []).map((x) => [x.name, x.relationship ?? x.relation ?? null, x.phone]);
     return JSON.stringify(pick(a)) === JSON.stringify(pick(b));
@@ -277,12 +371,15 @@ const same = (a: unknown, b: unknown) => {
 export function toPatchBody(v: EmployeeFormValues, current: BeEmployeeDetail) {
   const next = toBeSections(v);
   const out: Record<string, unknown> = {};
-  (['identity', 'contact', 'employment', 'clinical'] as const).forEach((section) => {
+  (['identity', 'contact', 'employment', 'clinical', 'statutory'] as const).forEach((section) => {
     const want = (next[section] ?? {}) as Record<string, unknown>;
     const have = ((current as Record<string, unknown>)[section] ?? {}) as Record<string, unknown>;
     const diff: Record<string, unknown> = {};
+    (CLEARABLE[section] ?? []).forEach((k) => {
+      if (want[k] === undefined && have[k] !== undefined && have[k] !== null && have[k] !== '') diff[k] = null;
+    });
     Object.entries(want).forEach(([k, val]) => {
-      if (section === 'employment' && k === 'probation_months') return; // set at creation only
+      if (section === 'employment' && (k === 'probation_months' || k === 'employee_code')) return; // set at creation only
       if (section === 'clinical' && k === 'qualifications') {
         if (qualificationsText(val) !== qualificationsText(have[k])) diff[k] = val;
         return;

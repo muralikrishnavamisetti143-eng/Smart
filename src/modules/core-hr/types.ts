@@ -63,7 +63,36 @@ export interface EmergencyContact {
   phone: string;
 }
 
+/** Structured postal address (backend AddressIn). */
+export interface PostalAddress {
+  line1: string;
+  line2: string;
+  city: string;
+  state: string;
+  postalCode: string;
+  notes: string;
+}
+
+export type WorkPreference = 'office' | 'remote' | 'hybrid';
+
 export interface EmployeeDetail extends EmployeeListItem {
+  /* ---- extra HR fields (contract C) ---- */
+  fatherName?: string;
+  motherName?: string;
+  category?: string;
+  subDepartmentId?: string | null;
+  /** Job title as entered (falls back to the designation name). */
+  jobTitle?: string;
+  jobDescription?: string;
+  assetDescription?: string;
+  reportsView?: boolean;
+  workPreference?: WorkPreference | null;
+  /** Manually entered code (employment.employee_code) or, once activated, the employee code. */
+  employeeCode?: string | null;
+  presentAddress?: PostalAddress | null;
+  permanentAddress?: PostalAddress | null;
+  /** Statutory numbers as returned (PAN masked by the backend). */
+  statutory?: { pan?: string | null; uan?: string | null; pfNo?: string | null; esiNo?: string | null } | null;
   title?: string;
   first_name: string;
   middle_name?: string;
@@ -192,4 +221,33 @@ export interface EmployeeFormValues {
   specialisation?: string;
   qualifications?: string;
   duplicate_override_reason?: string;
+  /* ---- extra HR fields (all optional so older callers keep working) ---- */
+  father_name?: string;
+  mother_name?: string;
+  category?: string;
+  sub_department_id?: string;
+  job_title?: string;
+  job_description?: string;
+  asset_description?: string;
+  reports_view?: boolean;
+  work_preference?: string;
+  /** Manual employee ID on create (blank = generated on activation). */
+  employee_code?: string;
+  /** Structured present (home) address; when set it wins over the free-text present_address. */
+  present_line1?: string;
+  present_line2?: string;
+  present_city?: string;
+  present_state?: string;
+  present_postal_code?: string;
+  present_notes?: string;
+  permanent_same?: boolean;
+  permanent_line1?: string;
+  permanent_line2?: string;
+  permanent_city?: string;
+  permanent_state?: string;
+  permanent_postal_code?: string;
+  pan?: string;
+  uan?: string;
+  pf_no?: string;
+  esi_no?: string;
 }

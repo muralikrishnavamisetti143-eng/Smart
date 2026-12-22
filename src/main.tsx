@@ -25,9 +25,11 @@ useAuth.subscribe((state, prev) => {
 });
 
 // Company colour, also when the session is restored after a reload.
-applyBrand(useAuth.getState().user?.company?.branding.color);
+applyBrand(useAuth.getState().user?.company?.branding.color, useAuth.getState().user?.company?.branding.secondary_color ?? null);
 useAuth.subscribe((s, prev) => {
-  if (s.user?.company?.branding.color !== prev.user?.company?.branding.color) applyBrand(s.user?.company?.branding.color);
+  const b = s.user?.company?.branding;
+  const p = prev.user?.company?.branding;
+  if (b?.color !== p?.color || b?.secondary_color !== p?.secondary_color) applyBrand(b?.color, b?.secondary_color ?? null);
 });
 rememberCompanyFromUrl();
 

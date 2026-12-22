@@ -693,7 +693,7 @@ interface BeAnnouncement {
   title: string;
   body: string;
   category?: Announcement['category'];
-  priority: Announcement['priority'];
+  priority?: string;
   audience: { type: 'all' | 'facility' | 'department'; ids: string[] };
   pinned?: boolean;
   author_name?: string;
@@ -703,18 +703,31 @@ interface BeAnnouncement {
   created_at?: string;
 }
 
+/** Older records (and the demo mock) use urgent / important / normal. */
+export function normalisePriority(p?: string | null): Announcement['priority'] {
+  if (p === 'high' || p === 'urgent') return 'high';
+  if (p === 'medium' || p === 'important') return 'medium';
+  return 'low';
+}
+
 async function toAnnouncement(a: BeAnnouncement): Promise<Announcement> {
   const { fac, dept } = await orgDictionaries();
   const id0 = a.audience?.ids?.[0] ?? null;
   const d = a.audience?.type === 'department' && id0 ? dept.get(id0) : undefined;
   const label =
-    a.audience?.type === 'facility' ? (id0 && fac.get(id0)?.name) || 'Facility' : a.audience?.type === 'department' ? `${d?.name ?? 'Department'}${d ? ` · ${fac.get(d.facility_id)?.code ?? ''}` : ''}` : 'Everyone';
+    a.audience?.type === 'facility'
+      ? (id0 && fac.get(id0)?.name) || 'Facility'
+      : a.audience?.type === 'department'
+        ? (a.audience.ids?.length ?? 0) > 1
+          ? a.audience.ids.map((i) => dept.get(i)?.name ?? 'Department').join(', ')
+          : `${d?.name ?? 'Department'}${d ? ` · ${fac.get(d.facility_id)?.code ?? ''}` : ''}`
+        : 'Everyone';
   return {
     id: a.id,
     title: a.title,
     body: a.body,
     category: a.category ?? 'general',
-    priority: a.priority ?? 'normal',
+    priority: normalisePriority(a.priority),
     audience: { type: a.audience?.type ?? 'all', facility_id: a.audience?.type === 'facility' ? id0 : d?.facility_id ?? null, department_id: a.audience?.type === 'department' ? id0 : null },
     audience_label: label,
     pinned: !!a.pinned,

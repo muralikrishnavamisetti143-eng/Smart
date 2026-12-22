@@ -253,9 +253,38 @@ export const useAdminUsers = (params: { q?: string; status?: string; role?: stri
 export const useEligibleEmployees = (q: string, enabled: boolean) =>
   useQuery({
     queryKey: [...K.users, 'eligible', q],
-    queryFn: () => get<(EmployeeRef & { work_email: string; status: string; facility_id: string })[]>('/admin/users/eligible-employees', { q }),
+    queryFn: () =>
+      get<(EmployeeRef & { work_email: string; status: string; facility_id: string; emails?: { kind: 'official' | 'personal'; email: string }[] })[]>('/admin/users/eligible-employees', { q }),
     enabled,
   });
+
+/** Invitation to set a password (backend only). */
+export interface UserInvite {
+  id: string;
+  user_id: string;
+  email: string;
+  name: string | null;
+  kind: 'employee' | 'user';
+  employee_id: string | null;
+  employee_code: string | null;
+  status: 'pending' | 'expired' | 'accepted' | 'revoked';
+  roles: { role_id: string; code: string; name: string }[];
+  expires_at: string;
+  created_at: string | null;
+  last_sent_at: string | null;
+  sent_count: number;
+  accepted_at: string | null;
+  revoked_at: string | null;
+  invited_by: string | null;
+}
+export const useInvites = (status: string, enabled = true) =>
+  useQuery({ queryKey: [...K.users, 'invites', status], queryFn: () => get<UserInvite[]>('/admin/users/invites', { status }), enabled: isBackend && enabled });
+export const inviteApi = {
+  send: (b: { employee_id?: string; email: string; name?: string; role_id?: string }) =>
+    post<{ user: { id: string }; invite: UserInvite; invite_link?: string }>('/admin/users/invite', b),
+  resend: (id: string) => post<{ ok: boolean; invite: UserInvite; invite_link?: string }>(`/admin/users/invites/${id}/resend`),
+  revoke: (id: string) => post<{ ok: boolean }>(`/admin/users/invites/${id}/revoke`),
+};
 export interface RoleAssignment {
   roles: string[];
   custom_role_ids: string[];

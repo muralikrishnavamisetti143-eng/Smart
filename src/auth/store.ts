@@ -32,7 +32,7 @@ export interface CompanyRef {
   id: string;
   code: string;
   name: string;
-  branding: { color?: string; logo?: string };
+  branding: { color?: string; logo?: string; secondary_color?: string | null; app_name?: string | null };
 }
 
 interface AuthState {

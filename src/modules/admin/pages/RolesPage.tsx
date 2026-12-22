@@ -7,11 +7,12 @@ import { apiErrorMessage } from '@/lib/http';
 import { cn, titleCase } from '@/lib/utils';
 import { usePermissionCatalogue, useRoles } from '../api';
 import { ActiveBadge, AdminCrumbs } from '../components/common';
+import { RoleEditor } from './RoleEditorPage';
 import type { AdminRole } from '../types';
 
 export default function RolesPage() {
   const nav = useNavigate();
-  const [tab, setTab] = useState<'roles' | 'matrix'>('roles');
+  const [tab, setTab] = useState<'roles' | 'add' | 'matrix'>('roles');
   const [q, setQ] = useState('');
   const { data, isLoading, error, refetch } = useRoles();
   const facs = useFacilities();
@@ -26,6 +27,7 @@ export default function RolesPage() {
           <p className="flex items-center gap-1.5 font-medium text-ink">
             {r.system && <Lock className="h-3.5 w-3.5 text-ink-muted" aria-label="System role" />}
             {r.name}
+            {r.default_for_new_users && <Badge tone="blue">Default for new users</Badge>}
           </p>
           {r.description && <p className="max-w-md text-xs text-ink-muted">{r.description}</p>}
         </div>
@@ -72,17 +74,18 @@ export default function RolesPage() {
         title="Roles & permissions"
         subtitle="System roles ship with the product and are read-only — clone one to customise. You can only grant permissions you hold yourself."
         actions={
-          <Button icon={<Plus className="h-4 w-4" />} onClick={() => nav('/admin/roles/new')}>
-            New role
+          <Button icon={<Plus className="h-4 w-4" />} onClick={() => setTab('add')}>
+            Add Custom Role
           </Button>
         }
       />
       <Tabs
         className="mb-4"
         value={tab}
-        onChange={(k) => setTab(k as 'roles' | 'matrix')}
+        onChange={(k) => setTab(k as 'roles' | 'add' | 'matrix')}
         tabs={[
-          { key: 'roles', label: 'Roles', count: data?.length },
+          { key: 'roles', label: 'Select Role', count: data?.length },
+          { key: 'add', label: 'Add Custom Role' },
           { key: 'matrix', label: 'Role × module matrix' },
         ]}
       />
@@ -102,6 +105,8 @@ export default function RolesPage() {
             empty={<EmptyState icon={KeyRound} title="No roles match" />}
           />
         </>
+      ) : tab === 'add' ? (
+        <RoleEditor id="new" embedded onCancel={() => setTab('roles')} />
       ) : (
         <Matrix roles={data ?? []} loading={isLoading} />
       )}

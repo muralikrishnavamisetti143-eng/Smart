@@ -287,7 +287,11 @@ export interface AdminUser {
   role_labels: string[];
   data_scope: DataScope;
   facility_scope: string[];
-  status: 'active' | 'locked' | 'disabled';
+  status: 'active' | 'pending' | 'locked' | 'disabled';
+  /** Display name (non-employee users) or the linked employee's name. */
+  name?: string | null;
+  /** Open invitation of a pending user. */
+  invite?: { id: string; expires_at: string; expired: boolean; last_sent_at?: string | null } | null;
   mfa_enabled: boolean;
   last_login_at: string | null;
   password_reset_sent_at?: string | null;
@@ -307,12 +311,16 @@ export interface AdminRole extends Versioned {
   active: boolean;
   user_count: number;
   cloned_from?: string | null;
+  /** Granted to users created or invited without a role (one role at most). */
+  default_for_new_users?: boolean;
 }
 
 export interface PermissionDef {
   code: string;
   module: string;
   action: string;
+  /** Human description (backend catalogue). */
+  label?: string;
   sensitive: boolean;
 }
 

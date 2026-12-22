@@ -4,6 +4,7 @@
  * Rules are matched by exact path or path prefix ('/x/*'); the first matching rule wins.
  */
 import {
+  Banknote,
   BarChart3,
   Briefcase,
   Building2,
@@ -11,11 +12,13 @@ import {
   CalendarRange,
   CircleUser,
   Clock,
+  FileText,
   Fingerprint,
   GraduationCap,
   Headset,
   HelpCircle,
   KeyRound,
+  Megaphone,
   MonitorSmartphone,
   Network,
   Settings,
@@ -39,44 +42,63 @@ export interface NavNode {
 }
 
 const PARENTS: { label: string; icon: LucideIcon }[] = [
-  { label: 'My Workspace', icon: CircleUser },
+  // Sidebar order (after Overview): Administration, Payroll, HR, Time & Attendance, then the rest.
+  { label: 'Administration', icon: Settings },
+  { label: 'Payroll & Finance', icon: Wallet },
   { label: 'HR Management', icon: Users },
   { label: 'Time & Attendance', icon: Clock },
-  { label: 'Payroll & Finance', icon: Wallet },
+  { label: 'My Workspace', icon: CircleUser },
   { label: 'Compliance', icon: ShieldCheck },
   { label: 'Insights', icon: BarChart3 },
-  { label: 'Administration', icon: Settings },
 ];
 /** Section label used by modules → parent shown in the sidebar. */
 const RENAMED: Record<string, string> = { People: 'HR Management' };
+/** Links every employee sees; on their own they don't turn a self-service menu into a manager menu. */
+const EVERYONE_PATHS = new Set(['/hr/policies']);
 
 interface Group {
   parent: string;
   label: string;
   icon: LucideIcon;
   paths: string[];
+  /** Show the group heading even when it holds a single link. */
+  keep?: boolean;
 }
 
 const GROUPS: Group[] = [
   // self-service
-  { parent: 'My Workspace', label: 'My Work', icon: Briefcase, paths: ['/me/profile', '/me/attendance', '/me/roster', '/me/leave', '/approvals'] },
+  { parent: 'My Workspace', label: 'My Work', icon: Briefcase, paths: ['/me/profile', '/me/attendance', '/attendance/my-requests', '/me/roster', '/me/leave', '/approvals'] },
   { parent: 'My Workspace', label: 'Pay & Benefits', icon: Wallet, paths: ['/me/payslips', '/me/bank-details', '/me/reimbursements', '/me/travel'] },
   { parent: 'My Workspace', label: 'Growth & Documents', icon: GraduationCap, paths: ['/me/goals', '/me/appraisal', '/me/training', '/me/feedback', '/me/documents', '/me/credentials', '/me/sign'] },
   { parent: 'My Workspace', label: 'Help & Requests', icon: HelpCircle, paths: ['/me/requests', '/helpdesk', '/feedback', '/me/resignation'] },
   { parent: 'My Workspace', label: 'Company', icon: Building2, paths: ['/directory', '/directory/directors', '/announcements', '/notifications'] },
   // people
-  { parent: 'HR Management', label: 'Employees', icon: Users, paths: ['/employees/new', '/employees', '/employees/import', '/org', '/change-requests', '/separations'] },
+  {
+    parent: 'HR Management',
+    label: 'Employees',
+    icon: Users,
+    paths: ['/employees/new', '/employees', '/hr/compensation', '/hr/bonus', '/employees/import', '/hr/departments', '/org', '/hr/onboarding', '/change-requests', '/separations'],
+  },
+  { parent: 'HR Management', label: 'Policies Management', icon: FileText, paths: ['/hr/policies'], keep: true },
   { parent: 'HR Management', label: 'Recruitment', icon: UserPlus, paths: ['/recruitment', '/recruitment/*'] },
   { parent: 'HR Management', label: 'Performance', icon: TrendingUp, paths: ['/performance', '/performance/*'] },
   { parent: 'HR Management', label: 'Service Desk', icon: Headset, paths: ['/helpdesk/queue', '/feedback/review'] },
   // time
-  { parent: 'Time & Attendance', label: 'Attendance', icon: Fingerprint, paths: ['/attendance/live', '/attendance/policy', '/attendance/team', '/attendance/*'] },
+  {
+    parent: 'Time & Attendance',
+    label: 'Attendance',
+    icon: Fingerprint,
+    paths: ['/attendance/team', '/attendance/geo-policies', '/attendance/policy', '/attendance/geo-approvals', '/attendance/geo-reports', '/attendance/monthly', '/attendance/live', '/attendance/*'],
+  },
   { parent: 'Time & Attendance', label: 'Devices', icon: MonitorSmartphone, paths: ['/devices', '/devices/*', '/enrolment', '/capture/*'] },
   { parent: 'Time & Attendance', label: 'Roster', icon: CalendarRange, paths: ['/roster', '/roster/*', '/shift-rules'] },
   { parent: 'Time & Attendance', label: 'Leave', icon: CalendarDays, paths: ['/leave', '/leave/*'] },
+  // payroll
+  { parent: 'Payroll & Finance', label: 'Run & batches', icon: Banknote, paths: ['/payroll/run', '/payroll/summary', '/payroll/batches', '/payroll/runs'] },
   // administration
   { parent: 'Administration', label: 'Company', icon: Building2, paths: ['/company/settings', '/company/access-rules', '/admin'] },
   { parent: 'Administration', label: 'Users & Roles', icon: KeyRound, paths: ['/admin/users', '/admin/roles'] },
+  { parent: 'Administration', label: 'Announcements', icon: Megaphone, paths: ['/admin/announcements'] },
   { parent: 'Administration', label: 'Structure', icon: Network, paths: ['/admin/facilities', '/admin/org', '/admin/master', '/admin/custom-fields', '/admin/directors'] },
   { parent: 'Administration', label: 'Policies & Templates', icon: SlidersHorizontal, paths: ['/admin/policies', '/admin/workflows', '/admin/templates'] },
   { parent: 'Administration', label: 'System', icon: Settings, paths: ['/admin/settings', '/admin/audit'] },
@@ -120,15 +142,18 @@ export function buildNav(modules: AppModule[], can: (p?: string | string[]) => b
     const p = parents.get(label)!;
     const groups = GROUPS.filter((g) => p.groups.has(g)).map((g): NavNode => {
       const items = p.groups.get(g)!.sort((a, b) => a.index - b.index).map((x) => leaf(x.item));
-      return items.length === 1 ? items[0]! : { key: `${label}/${g.label}`, label: g.label, icon: g.icon, children: items };
+      return items.length === 1 && !g.keep ? items[0]! : { key: `${label}/${g.label}`, label: g.label, icon: g.icon, children: items };
     });
     const children = [...groups, ...p.items.map(leaf)];
     // One group only: skip the extra level.
     return { key: label, label, icon, children: children.length === 1 && children[0]!.children ? children[0]!.children : children };
   });
 
-  // Staff with self-service only: their groups are the menu.
-  if (tree.length === 1 && tree[0]!.key === 'My Workspace') return [...top, ...tree[0]!.children!];
+  // Staff with self-service only (plus pages every employee reads, e.g. policies): their groups are the menu.
+  const self = tree.find((n) => n.key === 'My Workspace');
+  const rest = tree.filter((n) => n !== self);
+  const leaves = (n: NavNode): NavNode[] => (n.path ? [n] : (n.children ?? []).flatMap(leaves));
+  if (self && rest.every((n) => leaves(n).every((l) => EVERYONE_PATHS.has(l.path!)))) return [...top, ...self.children!, ...rest.flatMap(leaves)];
   return [...top, ...tree];
 }
 

@@ -6,7 +6,10 @@ import type { Paginated } from '@/types/common';
 import type { EmployeeRef } from '@/api/lookups';
 import { beAnnouncements, beApprovals, beBirthdays, beCases, beDirectory, beHelpdesk, beMyRequests, beSeparation, beSettings } from './be';
 import type {
+  AdminAnnouncement,
+  AdminAnnouncementInput,
   Announcement,
+  AnnouncementMeta,
   ApprovalItem,
   BirthdayPreference,
   BirthdaysResponse,
@@ -156,6 +159,24 @@ export const useAnnouncements = (p: Params) =>
   useQuery({ queryKey: [...keys.announcements, 'list', p], queryFn: () => announcementsApi.list(p), placeholderData: keepPreviousData });
 export const useAnnouncement = (id?: string) =>
   useQuery({ queryKey: [...keys.announcements, 'detail', id], queryFn: () => announcementsApi.get(id!), enabled: !!id });
+
+/** Administration → Announcements (backend endpoints; needs announcement.manage). */
+export const adminAnnouncementsApi = {
+  meta: () => get<AnnouncementMeta>('/announcements/categories'),
+  list: (p: Params) => get<Paginated<AdminAnnouncement>>('/announcements/manage', p),
+  get: (id: string) => get<AdminAnnouncement>(`/announcements/${id}`),
+  create: (body: AdminAnnouncementInput) => post<AdminAnnouncement>('/announcements', body),
+  update: (id: string, body: Partial<AdminAnnouncementInput> & { version?: number }) => patch<AdminAnnouncement>(`/announcements/${id}`, body),
+  publish: (id: string) => post<AdminAnnouncement>(`/announcements/${id}/publish`, {}),
+  unpublish: (id: string) => post<AdminAnnouncement>(`/announcements/${id}/unpublish`, {}),
+  remove: (id: string) => del<{ ok: boolean }>(`/announcements/${id}`),
+};
+export const useAnnouncementMeta = () =>
+  useQuery({ queryKey: [...keys.announcements, 'meta'], queryFn: adminAnnouncementsApi.meta, staleTime: 60 * 60_000 });
+export const useAdminAnnouncements = (p: Params) =>
+  useQuery({ queryKey: [...keys.announcements, 'manage', p], queryFn: () => adminAnnouncementsApi.list(p), placeholderData: keepPreviousData });
+export const useAdminAnnouncement = (id?: string) =>
+  useQuery({ queryKey: [...keys.announcements, 'manage-detail', id], queryFn: () => adminAnnouncementsApi.get(id!), enabled: !!id });
 
 export const useDirectory = (p: Params) =>
   useQuery({

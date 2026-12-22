@@ -387,7 +387,6 @@ export const useUpdatePolicy = () =>
             allowed_sources: p.allowed_sources ?? cur.allowed_sources,
             on_failure: p.mode === 'anywhere' ? cur.on_failure : p.on_failure ?? cur.on_failure,
             home_day_on_failure: cur.home_day_on_failure ?? undefined,
-            require_selfie: p.selfie_required ?? !!cur.require_selfie,
           };
           await http.post('/attendance/work-modes', body);
           return toPolicies({ [p.mode]: body })[0]!;

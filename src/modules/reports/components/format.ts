@@ -4,7 +4,7 @@ import { env } from '@/config/env';
 export type Unit = 'number' | 'percent' | 'money' | 'hours' | 'days';
 
 /** Colour-blind-safe categorical palette (Okabe–Ito). */
-export const PALETTE = ['#0072B2', '#E69F00', '#009E73', '#CC79A7', '#56B4E9', '#D55E00', '#7F7F7F'];
+export const PALETTE = ['#0F766E', '#E69F00', '#0072B2', '#CC79A7', '#56B4E9', '#D55E00', '#7F7F7F'];
 
 /** Zero denominators arrive as null → render "—" (never NaN/Infinity). */
 export function fmtValue(v: string | number | null | undefined, unit: Unit | string = 'number'): string {

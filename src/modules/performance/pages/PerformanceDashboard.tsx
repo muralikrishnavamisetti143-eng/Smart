@@ -67,7 +67,7 @@ export default function PerformanceDashboard() {
                         <XAxis dataKey="label" tick={{ fontSize: 11 }} interval={0} />
                         <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
                         <Tooltip />
-                        <Bar dataKey="count" name="Appraisals" fill="#2563eb" radius={[4, 4, 0, 0]} />
+                        <Bar dataKey="count" name="Appraisals" fill="#0f766e" radius={[4, 4, 0, 0]} />
                       </BarChart>
                     </ResponsiveContainer>
                   </div>

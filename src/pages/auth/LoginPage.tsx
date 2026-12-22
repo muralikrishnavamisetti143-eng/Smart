@@ -3,7 +3,7 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Eye, EyeOff, PlayCircle, ShieldCheck } from 'lucide-react';
+import { Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import { apiErrorCode, apiErrorMessage, takeEndedReason } from '@/lib/http';
 import { useAuth } from '@/auth/store';
 import * as authApi from '@/auth/api';
@@ -15,25 +15,9 @@ import { AuthShell } from './AuthShell';
 const schema = z.object({
   username: z.string().min(1, 'Enter your username or email'),
   password: z.string().min(1, 'Enter your password'),
+  company_code: z.string().optional(),
 });
 type Form = z.infer<typeof schema>;
-
-const DEMO = [
-  ['superadmin', 'Super Admin (platform)'],
-  ['admin', 'Company Admin'],
-  ['hr', 'HR Manager'],
-  ['hrexec', 'HR Executive'],
-  ['payroll', 'Payroll Officer'],
-  ['finance', 'Finance Approver'],
-  ['head', 'Dept Head (ICU)'],
-  ['doctor', 'Doctor'],
-  ['nurse', 'Nurse'],
-  ['tech', 'Technician'],
-  ['staff', 'General Employee'],
-  ['sunriseadmin', 'Sunrise Clinic: Admin'],
-  ['sunrisehr', 'Sunrise Clinic: HR'],
-  ['sunrisestaff', 'Sunrise Clinic: Employee'],
-].filter(([u]) => !env.useMockApi || !/^(superadmin|sunrise)/.test(u!));
 
 export function LoginPage() {
   const token = useAuth((s) => s.accessToken);
@@ -48,7 +32,7 @@ export function LoginPage() {
   const [otp, setOtp] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const { register, handleSubmit, setValue, formState } = useForm<Form>({ resolver: zodResolver(schema) });
+  const { register, handleSubmit, formState } = useForm<Form>({ resolver: zodResolver(schema) });
 
   if (token) return <Navigate to="/" replace />;
 
@@ -63,7 +47,7 @@ export function LoginPage() {
     setError(null);
     setBusy(true);
     try {
-      finish(await authApi.login(values.username, values.password, companyCode));
+      finish(await authApi.login(values.username, values.password, companyCode ?? (values.company_code?.trim() || undefined)));
     } catch (e) {
       if (apiErrorCode(e) === 'COMPANY_REQUIRED') {
         // The same login and password exist in several companies.
@@ -131,65 +115,39 @@ export function LoginPage() {
       ) : (
         <form onSubmit={handleSubmit((v) => signIn(v))} className="space-y-5" noValidate>
           <div>
-            <h1 className="text-xl font-semibold">Sign in</h1>
-            <p className="mt-1 text-sm text-ink-muted">Use the login your company gave you. You'll land on the dashboard for your role.</p>
+            <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-[28px]">Welcome back</h1>
+            <p className="mt-1.5 text-sm text-ink-muted">Sign in with your hospital account.</p>
           </div>
           {error && <Alert tone="red">{error}</Alert>}
+          <Field label="Company code" htmlFor="company_code">
+            <Input id="company_code" autoComplete="organization" placeholder="Leave blank for platform or existing accounts" className="h-11" {...register('company_code')} />
+          </Field>
           <Field label="Username or email" required error={formState.errors.username?.message} htmlFor="username">
-            <Input id="username" autoComplete="username" invalid={!!formState.errors.username} {...register('username')} />
+            <Input id="username" autoComplete="username" className="h-11" invalid={!!formState.errors.username} {...register('username')} />
           </Field>
           <Field label="Password" required error={formState.errors.password?.message} htmlFor="password">
             <div className="relative">
-              <Input id="password" type={showPw ? 'text' : 'password'} autoComplete="current-password" invalid={!!formState.errors.password} className="pr-10" {...register('password')} />
+              <Input id="password" type={showPw ? 'text' : 'password'} autoComplete="current-password" invalid={!!formState.errors.password} className="h-11 pr-10" {...register('password')} />
               <button type="button" className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-ink-muted" onClick={() => setShowPw((v) => !v)} aria-label={showPw ? 'Hide password' : 'Show password'}>
                 {showPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
           </Field>
-          <div className="flex justify-end">
-            <Link to="/forgot-password" className="text-sm text-brand-600 hover:underline">
+          <div className="-mt-2 flex justify-end">
+            <Link to="/forgot-password" className="text-sm font-medium text-brand-600 hover:underline">
               Forgot password?
             </Link>
           </div>
-          <Button type="submit" className="w-full" size="lg" loading={busy}>
+          <Button type="submit" className="w-full justify-center" size="lg" loading={busy}>
             Sign in
           </Button>
-          <div className="relative py-1 text-center text-xs text-ink-muted">
-            <span className="relative z-10 bg-white px-2">or</span>
+          <div className="relative py-1 text-center text-xs font-medium tracking-wider text-ink-muted">
+            <span className="relative z-10 bg-white px-3">OR</span>
             <span className="absolute inset-x-0 top-1/2 h-px bg-slate-200" />
           </div>
-          <Button variant="outline" className="w-full" size="lg" onClick={() => setError('Single sign-on is not configured for this environment.')}>
-            Sign in with company SSO
+          <Button variant="outline" className="w-full justify-center" size="lg" onClick={() => setError('Single sign-on is not configured for this environment.')}>
+            Sign in with hospital SSO
           </Button>
-
-          <Link to="/guide" className="flex items-center gap-3 rounded-lg bg-brand-50 px-3 py-2.5 text-brand-700 hover:bg-brand-100">
-            <PlayCircle className="h-6 w-6 shrink-0" aria-hidden />
-            <span>
-              <span className="block text-sm font-semibold">Watch how to use</span>
-              <span className="block text-xs text-ink-soft">Guide videos for new users and for every role</span>
-            </span>
-          </Link>
-
-          {env.showDemoLogins && (
-            <div className="rounded-lg border border-dashed border-slate-300 p-3">
-              <p className="mb-2 text-xs font-medium text-ink-soft">Demo accounts (password: Demo@123)</p>
-              <div className="flex flex-wrap gap-1.5">
-                {DEMO.map(([u, label]) => (
-                  <button
-                    key={u}
-                    type="button"
-                    className="rounded-md bg-slate-100 px-2 py-1 text-xs text-ink-soft hover:bg-brand-50 hover:text-brand-700"
-                    onClick={() => {
-                      setValue('username', u!);
-                      setValue('password', 'Demo@123');
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
         </form>
       )}
     </AuthShell>

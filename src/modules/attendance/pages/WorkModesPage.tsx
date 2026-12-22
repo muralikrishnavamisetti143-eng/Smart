@@ -270,7 +270,6 @@ function Policies() {
     { key: 'rule', header: 'Location rule', cell: (p) => <span className="text-sm">{p.location_rule}</span> },
     { key: 'src', header: 'Allowed sources', cell: (p) => <span className="text-xs">{p.allowed_sources.map((s) => SOURCE_LABEL[s]).join(', ')}</span> },
     { key: 'fail', header: 'On failure', cell: (p) => (p.mode === 'anywhere' ? <span className="text-xs text-ink-muted">Always accepted</span> : <Badge tone={p.on_failure === 'reject' ? 'red' : 'amber'}>{p.on_failure === 'reject' ? 'Reject' : 'Flag for approval'}</Badge>) },
-    { key: 'selfie', header: 'Photo at punch', cell: (p) => (p.selfie_required ? 'Required' : 'Off') },
     { key: 'act', header: '', align: 'right', cell: (p) => <Can permission="attendance.geofence.manage"><Button size="sm" variant="ghost" icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => setEdit({ ...p })}>Edit</Button></Can> },
   ];
   return (
@@ -293,7 +292,7 @@ function Policies() {
             <Button
               loading={update.isPending}
               disabled={!edit?.allowed_sources.length}
-              onClick={() => edit && update.mutate({ mode: edit.mode, on_failure: edit.on_failure, allowed_sources: edit.allowed_sources, selfie_required: edit.selfie_required }, { onSuccess: () => setEdit(null) })}
+              onClick={() => edit && update.mutate({ mode: edit.mode, on_failure: edit.on_failure, allowed_sources: edit.allowed_sources }, { onSuccess: () => setEdit(null) })}
             >
               Save policy
             </Button>
@@ -315,8 +314,7 @@ function Policies() {
               </Field>
             )}
             {edit.mode === 'hybrid' && <p className="text-sm text-ink-muted">Hybrid always rejects on office days and flags on home days (spec rule).</p>}
-            <Checkbox label="Require a photo at punch (visual record only)" checked={edit.selfie_required} onChange={(e) => setEdit({ ...edit, selfie_required: e.target.checked })} />
-            <Alert tone="amber">Photos are never used for face recognition or verification — no biometric processing anywhere.</Alert>
+            <Alert tone="amber">No photos or other biometric data are captured at punch — only the location at the moment of the punch.</Alert>
           </div>
         )}
       </Drawer>

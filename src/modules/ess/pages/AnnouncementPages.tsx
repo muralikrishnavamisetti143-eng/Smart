@@ -22,24 +22,19 @@ import {
   Select,
   Skeleton,
   Textarea,
-  type Tone,
 } from '@/components/ui';
 import { usePermissions } from '@/auth/store';
 import { toOptions, useDepartments, useFacilities } from '@/api/lookups';
 import { apiErrorCode, apiErrorMessage } from '@/lib/http';
 import { useApiMutation } from '@/lib/query';
-import { cn, formatDateTime, fromNow, titleCase } from '@/lib/utils';
+import { cn, formatDateTime, fromNow } from '@/lib/utils';
 import { announcementsApi, keys, useAnnouncement, useAnnouncements } from '../api';
 import { ListSkeleton } from '../components/shared';
-import type { Announcement } from '../types';
+import { AnnouncementPriorityBadge, CATEGORIES, CategoryBadge, catLabel } from '../components/AnnouncementBadges';
+import { normalisePriority } from '../be';
 
-const CATEGORIES = ['general', 'clinical', 'hr', 'it', 'event', 'safety'] as const;
-const CAT_TONE: Record<string, Tone> = { general: 'gray', clinical: 'teal', hr: 'purple', it: 'blue', event: 'green', safety: 'red' };
-const catLabel = (c: string) => (c === 'hr' || c === 'it' ? c.toUpperCase() : titleCase(c));
-
-function PriorityChip({ p }: { p: Announcement['priority'] }) {
-  if (p === 'normal') return null;
-  return <Badge tone={p === 'urgent' ? 'red' : 'amber'}>{p === 'urgent' ? 'Urgent' : 'Important'}</Badge>;
+function PriorityChip({ p }: { p: string }) {
+  return <AnnouncementPriorityBadge priority={normalisePriority(p)} />;
 }
 
 export function AnnouncementsPage() {
@@ -86,12 +81,12 @@ export function AnnouncementsPage() {
                 onClick={() => navigate(`/announcements/${a.id}`)}
                 className={cn(
                   'block w-full rounded-xl border bg-white p-4 text-left shadow-card transition hover:border-brand-300',
-                  a.priority === 'urgent' ? 'border-red-200' : 'border-slate-200',
+                  normalisePriority(a.priority) === 'high' ? 'border-red-200' : 'border-slate-200',
                 )}
               >
                 <div className="flex flex-wrap items-center gap-2">
                   {a.pinned && <Pin className="h-3.5 w-3.5 text-brand-600" aria-label="Pinned" />}
-                  <Badge tone={CAT_TONE[a.category] ?? 'gray'}>{catLabel(a.category)}</Badge>
+                  <CategoryBadge category={a.category} />
                   <PriorityChip p={a.priority} />
                   <span className="text-xs text-ink-muted">
                     {fromNow(a.published_at)} · {a.audience_label}
@@ -136,7 +131,7 @@ export function AnnouncementDetailPage() {
       {a.data && (
         <Card>
           <div className="flex flex-wrap items-center gap-2">
-            <Badge tone={CAT_TONE[a.data.category] ?? 'gray'}>{catLabel(a.data.category)}</Badge>
+            <CategoryBadge category={a.data.category} />
             <PriorityChip p={a.data.priority} />
             {a.data.pinned && (
               <Badge tone="blue" icon={<Pin className="h-3 w-3" />}>
@@ -166,7 +161,7 @@ const schema = z
     title: z.string().trim().min(5, 'At least 5 characters').max(140),
     body: z.string().trim().min(10, 'At least 10 characters').max(5000),
     category: z.enum(CATEGORIES),
-    priority: z.enum(['normal', 'important', 'urgent']),
+    priority: z.enum(['high', 'medium', 'low']),
     audience_type: z.enum(['all', 'facility', 'department']),
     facility_id: z.string().optional(),
     department_id: z.string().optional(),
@@ -188,7 +183,7 @@ function PostAnnouncementModal({ open, onClose }: { open: boolean; onClose: () =
     formState: { errors },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { title: '', body: '', category: 'general', priority: 'normal', audience_type: user?.data_scope === 'facility' ? 'facility' : 'all', facility_id: user?.facility_id ?? '', department_id: '', pinned: false, expires_at: '' },
+    defaultValues: { title: '', body: '', category: 'general', priority: 'low', audience_type: user?.data_scope === 'facility' ? 'facility' : 'all', facility_id: user?.facility_id ?? '', department_id: '', pinned: false, expires_at: '' },
   });
   const audience = watch('audience_type');
   const facilityId = watch('facility_id');
@@ -247,9 +242,9 @@ function PostAnnouncementModal({ open, onClose }: { open: boolean; onClose: () =
             <Select
               {...register('priority')}
               options={[
-                { value: 'normal', label: 'Normal' },
-                { value: 'important', label: 'Important' },
-                { value: 'urgent', label: 'Urgent' },
+                { value: 'high', label: 'High' },
+                { value: 'medium', label: 'Medium' },
+                { value: 'low', label: 'Low' },
               ]}
             />
           </Field>

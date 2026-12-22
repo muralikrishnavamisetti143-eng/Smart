@@ -4,7 +4,7 @@ import { cn, initials, titleCase } from '@/lib/utils';
 import { Button } from './Button';
 
 export function Card({ children, className, padded = true }: { children: ReactNode; className?: string; padded?: boolean }) {
-  return <div className={cn('rounded-xl border border-slate-200 bg-white shadow-card', padded && 'p-5', className)}>{children}</div>;
+  return <div className={cn('rounded-xl border border-line bg-white shadow-card', padded && 'p-5', className)}>{children}</div>;
 }
 
 export function CardHeader({ title, subtitle, actions, className }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; className?: string }) {
@@ -96,7 +96,7 @@ export function StatusBadge({ status, label, tone }: { status?: string | null; l
 export function Avatar({ name, src, size = 'md' }: { name?: string; src?: string | null; size?: 'sm' | 'md' | 'lg' | 'xl' }) {
   const s = { sm: 'h-7 w-7 text-[10px]', md: 'h-9 w-9 text-xs', lg: 'h-12 w-12 text-sm', xl: 'h-16 w-16 text-lg' }[size];
   if (src) return <img src={src} alt={name ?? ''} className={cn('rounded-full object-cover', s)} />;
-  const palette = ['bg-brand-100 text-brand-700', 'bg-emerald-100 text-emerald-700', 'bg-amber-100 text-amber-800', 'bg-violet-100 text-violet-700', 'bg-rose-100 text-rose-700', 'bg-teal-100 text-teal-700'];
+  const palette = ['bg-brand-100 text-brand-700','bg-emerald-100 text-emerald-700', 'bg-amber-100 text-amber-800', 'bg-violet-100 text-violet-700', 'bg-rose-100 text-rose-700', 'bg-teal-100 text-teal-700'];
   const idx = (name ?? '').split('').reduce((a, c) => a + c.charCodeAt(0), 0) % palette.length;
   return (
     <span className={cn('inline-flex shrink-0 items-center justify-center rounded-full font-semibold', palette[idx], s)} aria-hidden>
@@ -198,7 +198,7 @@ export function StatCard({
   }[tone];
   const Comp = onClick ? 'button' : 'div';
   return (
-    <Comp onClick={onClick} className={cn('flex w-full items-start gap-4 rounded-xl border border-slate-200 bg-white p-4 text-left shadow-card', onClick && 'transition hover:border-brand-300 hover:shadow')}>
+    <Comp onClick={onClick} className={cn('flex w-full items-start gap-4 rounded-xl border border-line bg-white p-4 text-left shadow-card', onClick && 'transition hover:border-brand-300 hover:shadow')}>
       {Icon && (
         <span className={cn('rounded-lg p-2.5', iconTone)}>
           <Icon className="h-5 w-5" aria-hidden />

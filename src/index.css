@@ -4,27 +4,31 @@
 
 .sidebar-scroll {
   scrollbar-width: thin;
-  scrollbar-color: rgb(255 255 255 / 0.35) transparent;
+  scrollbar-color: rgb(255 255 255 / 0.2) transparent;
 }
 
 @layer base {
+  /* Default (teal) palette; src/lib/theme.ts replaces it with the company's colour. */
   :root {
-    --brand-50: 243 242 254;
-    --brand-100: 230 229 251;
-    --brand-200: 206 203 248;
-    --brand-300: 171 167 242;
-    --brand-400: 132 126 237;
-    --brand-500: 100 92 232;
-    --brand-600: 79 70 229;
-    --brand-700: 68 60 197;
-    --brand-800: 55 49 160;
-    --brand-900: 43 39 126;
+    --brand-50: 238 245 245;
+    --brand-100: 221 236 235;
+    --brand-200: 188 217 214;
+    --brand-300: 140 189 185;
+    --brand-400: 87 159 154;
+    --brand-500: 44 134 127;
+    --brand-600: 15 118 110;
+    --brand-700: 13 101 95;
+    --brand-800: 11 83 77;
+    --brand-900: 8 65 61;
+    --brand-sidebar: 9 58 55;
+    --brand-sidebar-end: 8 49 47;
+    --brand-sidebar-muted: 147 193 190;
   }
   html {
     -webkit-font-smoothing: antialiased;
   }
   body {
-    @apply bg-slate-50 font-sans text-ink;
+    @apply bg-canvas font-sans text-ink;
   }
   :focus-visible {
     @apply outline-none ring-2 ring-brand-500 ring-offset-1;

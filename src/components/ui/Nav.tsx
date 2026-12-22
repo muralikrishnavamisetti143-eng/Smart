@@ -14,7 +14,7 @@ export interface TabItem {
 export function Tabs({ tabs, value, onChange, className }: { tabs: TabItem[]; value: string; onChange: (k: string) => void; className?: string }) {
   return (
     <div className={cn('border-b border-slate-200', className)}>
-      <nav className="-mb-px flex gap-1 overflow-x-auto" role="tablist">
+      <nav className="relative -mb-px flex gap-1 overflow-x-auto" role="tablist">
         {tabs
           .filter((t) => !t.hidden)
           .map((t) => (

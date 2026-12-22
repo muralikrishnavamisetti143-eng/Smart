@@ -5,7 +5,7 @@
 const RULES: [RegExp, string][] = [
   [/^\/me\/(payslips|bank-details)\b/, 'payroll'],
   [/^\/(me\/(reimbursements|travel)|payroll\/(reimbursements|travel))\b/, 'expenses'],
-  [/^\/payroll\b/, 'payroll'],
+  [/^\/(payroll|hr\/(compensation|bonus))\b/, 'payroll'],
   [/^\/(attendance\/devices|devices|enrolment|capture)\b/, 'devices'],
   [/^\/(attendance|me\/attendance)\b/, 'attendance'],
   [/^\/(roster|shift-rules|me\/roster)\b/, 'roster'],
@@ -16,7 +16,7 @@ const RULES: [RegExp, string][] = [
   [/^\/reports\b/, 'reports'],
   [/^\/(helpdesk|feedback|me\/requests)\b/, 'helpdesk'],
   [/^\/(separations|me\/resignation)\b/, 'separation'],
-  [/^\/(announcements|directory\/directors|admin\/directors)\b/, 'engagement'],
+  [/^\/(announcements|directory\/directors|admin\/(directors|announcements))\b/, 'engagement'],
 ];
 
 export function moduleOfPath(path: string): string | null {

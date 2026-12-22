@@ -22,6 +22,7 @@ const SeparationsPage = lazy(() => import('./pages/SeparationPages').then((m) =>
 const SeparationDetailPage = lazy(() => import('./pages/SeparationPages').then((m) => ({ default: m.SeparationDetailPage })));
 const AnnouncementsPage = lazy(() => import('./pages/AnnouncementPages').then((m) => ({ default: m.AnnouncementsPage })));
 const AnnouncementDetailPage = lazy(() => import('./pages/AnnouncementPages').then((m) => ({ default: m.AnnouncementDetailPage })));
+const AnnouncementsAdminPage = lazy(() => import('./pages/AnnouncementsAdminPage'));
 
 export const essModule: AppModule = {
   id: 'ess',
@@ -49,6 +50,11 @@ export const essModule: AppModule = {
         { label: 'Complaints Review', path: '/feedback/review', icon: ShieldCheck, permission: 'complaints.review' },
       ],
     },
+    {
+      label: 'Administration',
+      order: 70,
+      items: [{ label: 'Announcements', path: '/admin/announcements', icon: Megaphone, permission: 'announcements.manage' }],
+    },
   ],
   routes: [
     { path: '/approvals', element: <ApprovalsPage />, permission: 'approvals.view' },
@@ -68,6 +74,7 @@ export const essModule: AppModule = {
     { path: '/separations/:id', element: <SeparationDetailPage />, permission: ['separation.manage', 'approvals.view', 'self.separation.create'] },
     { path: '/announcements', element: <AnnouncementsPage />, permission: 'announcements.view' },
     { path: '/announcements/:id', element: <AnnouncementDetailPage />, permission: 'announcements.view' },
+    { path: '/admin/announcements', element: <AnnouncementsAdminPage />, permission: 'announcements.manage' },
     { path: '/directory', element: <DirectoryPage />, permission: 'directory.view' },
   ],
 };

@@ -1,5 +1,5 @@
 import { lazy } from 'react';
-import { Banknote, BarChart3, Calculator, FileText, HandCoins, Landmark, LayoutDashboard, PlayCircle, Plane, Receipt, Scale, SlidersHorizontal } from 'lucide-react';
+import { BarChart3, Calculator, ClipboardList, FileText, HandCoins, Landmark, LayoutDashboard, Layers, PlayCircle, Plane, Receipt, Rocket, Scale, SlidersHorizontal } from 'lucide-react';
 import type { AppModule } from '../types';
 
 const PayrollDashboard = lazy(() => import('./pages/PayrollDashboard'));
@@ -23,6 +23,10 @@ const MyBankDetails = lazy(() => import('./pages/BankPages').then((m) => ({ defa
 const MyPayslips = lazy(() => import('./pages/PayslipPages').then((m) => ({ default: m.MyPayslips })));
 const PayslipDetail = lazy(() => import('./pages/PayslipPages').then((m) => ({ default: m.PayslipDetail })));
 const ReportsPage = lazy(() => import('./pages/ReportsPage'));
+const BatchesPage = lazy(() => import('./pages/BatchesPage'));
+const RunPayrollPage = lazy(() => import('./pages/RunPayrollPage'));
+const RunProcessPage = lazy(() => import('./pages/RunProcessPage'));
+const PayrollSummaryPage = lazy(() => import('./pages/PayrollSummaryPage'));
 
 const RUN_PERMS = ['payroll.run', 'payroll.approve', 'payroll.lock', 'payroll.disburse'];
 const SETUP = ['payroll.view', 'payroll.structure.manage'];
@@ -36,8 +40,10 @@ export const payrollModule: AppModule = {
       order: 40,
       items: [
         { label: 'Payroll', path: '/payroll', icon: LayoutDashboard, permission: 'payroll.view', matchPrefix: false },
-        { label: 'Runs', path: '/payroll/runs', icon: PlayCircle, permission: 'payroll.view' },
-        { label: 'Compensation', path: '/payroll/compensation', icon: Banknote, permission: 'payroll.structure.manage' },
+        { label: 'Run payroll', path: '/payroll/run', icon: Rocket, permission: 'payroll.run' },
+        { label: 'Payroll summary', path: '/payroll/summary', icon: ClipboardList, permission: 'payroll.view' },
+        { label: 'Payroll batches', path: '/payroll/batches', icon: Layers, permission: 'payroll.structure.manage' },
+        { label: 'Runs & approval', path: '/payroll/runs', icon: PlayCircle, permission: 'payroll.view' },
         { label: 'Salary Setup', path: '/payroll/salary-setup', icon: SlidersHorizontal, permission: SETUP },
         { label: 'Statutory', path: '/payroll/statutory', icon: Scale, permission: ['payroll.view', 'payroll.statutory.manage'] },
         { label: 'Loans', path: '/payroll/loans', icon: HandCoins, permission: ['payroll.loans.manage', 'payroll.approve', 'payroll.fnf'] },
@@ -61,6 +67,10 @@ export const payrollModule: AppModule = {
   ],
   routes: [
     { path: '/payroll', element: <PayrollDashboard />, permission: 'payroll.view' },
+    { path: '/payroll/run', element: <RunPayrollPage />, permission: 'payroll.run' },
+    { path: '/payroll/process/:id', element: <RunProcessPage />, permission: 'payroll.view' },
+    { path: '/payroll/summary', element: <PayrollSummaryPage />, permission: 'payroll.view' },
+    { path: '/payroll/batches', element: <BatchesPage />, permission: ['payroll.structure.manage', 'payroll.view'] },
     { path: '/payroll/runs', element: <RunsList />, permission: 'payroll.view' },
     { path: '/payroll/runs/:id', element: <RunDetail />, permission: 'payroll.view' },
     { path: '/payroll/runs/:id/:tab', element: <RunDetail />, permission: 'payroll.view' },

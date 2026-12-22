@@ -222,13 +222,15 @@ export interface MySeparationResponse {
 /* ------------------------------------------------------------------ */
 /* Announcements & directory                                           */
 /* ------------------------------------------------------------------ */
-export type AnnouncementPriority = 'normal' | 'important' | 'urgent';
+export type AnnouncementPriority = 'high' | 'medium' | 'low';
+export type AnnouncementCategory = 'general' | 'event' | 'hr' | 'holiday' | 'celebration' | 'training' | 'safety' | 'it' | 'clinical';
+export type AnnouncementStatus = 'draft' | 'scheduled' | 'published' | 'unpublished' | 'archived';
 
 export interface Announcement {
   id: string;
   title: string;
   body: string;
-  category: 'general' | 'clinical' | 'hr' | 'it' | 'event' | 'safety';
+  category: AnnouncementCategory;
   priority: AnnouncementPriority;
   audience: { type: 'all' | 'facility' | 'department'; facility_id?: string | null; department_id?: string | null };
   audience_label: string;
@@ -236,6 +238,49 @@ export interface Announcement {
   author_name: string;
   published_at: string;
   expires_at?: string | null;
+}
+
+/** Administration → Announcements row (backend `/announcements/manage`). */
+export interface AdminAnnouncement {
+  id: string;
+  title: string;
+  body: string;
+  category: AnnouncementCategory;
+  category_label: string;
+  priority: AnnouncementPriority;
+  priority_label: string;
+  status: AnnouncementStatus;
+  status_label: string;
+  audience: { type: 'all' | 'facility' | 'department'; ids: string[] };
+  audience_label: string;
+  audience_names: string[];
+  publish_at?: string | null;
+  published_at?: string | null;
+  expires_at?: string | null;
+  expired: boolean;
+  require_ack: boolean;
+  pinned: boolean;
+  author_name?: string;
+  created_at: string;
+  version: number;
+}
+
+export interface AdminAnnouncementInput {
+  title: string;
+  body: string;
+  category: AnnouncementCategory;
+  priority: AnnouncementPriority;
+  audience: { type: 'all' | 'department'; ids: string[] };
+  publish_at: string | null;
+  expires_at: string | null;
+  require_ack: boolean;
+  pinned: boolean;
+}
+
+export interface AnnouncementMeta {
+  categories: { key: AnnouncementCategory; label: string }[];
+  priorities: { key: AnnouncementPriority; label: string }[];
+  statuses: { key: AnnouncementStatus; label: string }[];
 }
 
 export interface DirectoryEntry {

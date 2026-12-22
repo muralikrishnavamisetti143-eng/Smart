@@ -1,65 +1,68 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { useForm } from 'react-hook-form';
-import { z } from 'zod';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { useForm, type Path } from 'react-hook-form';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Plus, Save } from 'lucide-react';
+import { ArrowLeft, Save } from 'lucide-react';
 import { toast } from 'sonner';
-import { useDepartments, useDesignations, useEmployeeOptions, useFacilities, useGrades, employeeOptions, toOptions } from '@/api/lookups';
-import { Alert, Button, Card, CardHeader, Checkbox, ErrorState, Field, FormGrid, Input, Modal, Select, Skeleton, Textarea } from '@/components/ui';
+import { useDepartments, useDesignations, useEmployeeOptions, useFacilities, useGrades } from '@/api/lookups';
+import { Alert, Button, ErrorState, Field, Modal, Skeleton, Textarea } from '@/components/ui';
 import { apiErrorCode, apiErrorMessage } from '@/lib/http';
+import { isBackend } from '@/lib/backend';
 import { usePermissions } from '@/auth/store';
 import { pathAvailable } from '@/auth/modules';
 import { env } from '@/config/env';
 import { useSeatUsage } from '@/modules/company/api';
 import { useAssignWorkMode } from '@/modules/attendance/api';
-import { DOW_SHORT } from '@/modules/attendance/constants';
-import { orgToday } from '@/modules/attendance/time';
-import type { WorkMode } from '@/modules/attendance/types';
+import { useActiveShifts, useRotations } from '@/modules/company/settings/shiftsApi';
+import { useBatches } from '@/modules/payroll/batches';
+import { useLeaveTypes } from '@/modules/leave/api';
 import { coreApi, coreKeys, useEmployee, type MasterKind } from '../api';
 import { MasterModal } from './OrganisationPage';
-import { EMPLOYMENT_TYPE_LABEL, type EmployeeFormValues } from '../types';
+import type { EmployeeFormValues } from '../types';
+import { useEmploymentTypeOptions } from '../employmentTypes';
+import { useBankDetails, useEmpCodeAuto, useEmployeeCategories, useEmployeeShift, usePayrollSettings, type CardParse, type ResumeParse } from '../employeeForm/api';
+import { DEFAULTS, dynamicResolver, fromEmployee, fromPayrollSettings, type EmployeeForm, type SchemaOptions } from '../employeeForm/schema';
+import { runPostSave, WORK_MODE_FOR } from '../employeeForm/postSave';
+import { ResumeBanner } from '../employeeForm/ResumeBanner';
+import { BasicSection } from '../employeeForm/BasicSection';
+import { JobSection } from '../employeeForm/JobSection';
+import { PoliciesSection } from '../employeeForm/PoliciesSection';
+import { AddressSection } from '../employeeForm/AddressSection';
+import { PayrollSection } from '../employeeForm/PayrollSection';
+import { BankSection } from '../employeeForm/BankSection';
+import { EmergencySection, FamilySection, StatutorySection } from '../employeeForm/PersonalSections';
+import { FacilityQuickAdd } from '../employeeForm/FacilityQuickAdd';
 
-const phone = z.string().regex(/^\+?[0-9 ()-]{8,18}$/, 'Enter a valid phone number');
-const optionalEmail = z.string().email('Enter a valid email').or(z.literal('')).optional();
+/** Keys that are not part of the employee record (saved by the follow-up calls). */
+const EXTRA_KEYS: (keyof EmployeeForm)[] = [
+  'shift_mode', 'shift_code', 'rotation_id', 'prev_leave_type', 'prev_leave_days', 'prev_leave_period',
+  'include_in_payroll', 'hra_mode', 'hra_percent', 'batch_id', 'pt_enabled', 'pt_amount', 'pf_enabled', 'pf_rate_mode', 'pf_rate', 'employee_pf', 'employer_pf', 'tds_enabled',
+  'bank_ifsc', 'bank_name', 'bank_branch', 'bank_holder', 'bank_account', 'bank_account_confirm',
+];
 
-const schema = z.object({
-  title: z.string().optional(),
-  first_name: z.string().trim().min(1, 'First name is required').max(60),
-  middle_name: z.string().optional(),
-  last_name: z.string().trim().min(1, 'Last name is required').max(60),
-  dob: z.string().min(1, 'Date of birth is required'),
-  gender: z.string().min(1, 'Gender is required'),
-  blood_group: z.string().optional(),
-  nationality: z.string().optional(),
-  marital_status: z.string().optional(),
-  national_id: z.string().regex(/^[0-9A-Za-z-]{6,20}$/, 'Enter a valid ID number').or(z.literal('')).optional(),
-  personal_email: optionalEmail,
-  work_email: optionalEmail,
-  phone,
-  official_phone: phone.or(z.literal('')).optional(),
-  present_address: z.string().optional(),
-  permanent_address: z.string().optional(),
-  emergency_name: z.string().trim().min(1, 'Emergency contact name is required'),
-  emergency_relation: z.string().optional(),
-  emergency_phone: phone,
-  facility_id: z.string().min(1, 'Facility is required'),
-  department_id: z.string().min(1, 'Department is required'),
-  designation_id: z.string().min(1, 'Designation is required'),
-  grade_id: z.string().min(1, 'Grade is required'),
-  employment_type: z.string().min(1, 'Employment type is required'),
-  date_of_joining: z.string().min(1, 'Date of joining is required'),
-  reporting_manager_id: z.string().optional(),
-  probation_months: z.string().optional(),
-  notice_period_days: z.string().optional(),
-  registration_no: z.string().optional(),
-  council: z.string().optional(),
-  specialisation: z.string().optional(),
-  qualifications: z.string().optional(),
-});
+const employeeValues = (v: EmployeeForm): EmployeeFormValues => {
+  const o: Record<string, unknown> = { ...v };
+  EXTRA_KEYS.forEach((k) => delete o[k]);
+  o.phone = String(v.phone ?? '').replace(/\D/g, '').slice(-10);
+  return o as unknown as EmployeeFormValues;
+};
+
+/** Backend field names (dotted or not) → form fields. */
+const FIELD_ALIAS: Record<string, Path<EmployeeForm>> = {
+  official_email: 'work_email',
+  personal_phone: 'phone',
+  doj: 'date_of_joining',
+  type: 'employment_type',
+  manager_id: 'reporting_manager_id',
+  postal_code: 'present_postal_code',
+  notice_days: 'notice_period_days',
+};
+
+const tenDigits = (p?: string | null) => (p ?? '').replace(/\D/g, '').slice(-10);
+const blank = (v: unknown) => v === undefined || v === null || String(v).trim() === '';
 
 export function EmployeeFormPage() {
+  const employmentTypes = useEmploymentTypeOptions();
   const { id } = useParams();
   const isEdit = !!id;
   const navigate = useNavigate();
@@ -69,105 +72,178 @@ export function EmployeeFormPage() {
   const saas = !env.useMockApi;
   const seats = useSeatUsage(saas && !isEdit && pathname.endsWith('/new'));
   const full = seats.data?.available === 0;
-  // Work preference belongs to the attendance module and needs its own permission.
+  // Work mode belongs to the attendance module and needs its own permission.
   const canSetMode = !isEdit && can(['attendance.workmode.assign', 'attendance.edit']) && pathAvailable('/attendance/work-modes', user?.modules);
   const assignMode = useAssignWorkMode();
   const existing = useEmployee(id);
+  const coreLocked = isEdit && !existing.data?.viewer.can_edit_core;
+  const canAssignShift = isBackend && can('shift.manage') && !coreLocked;
+  const canAdjustLeave = can('leave.adjust');
+
+  /* ---------------- lookups ---------------- */
+  const codeAuto = useEmpCodeAuto();
+  const categories = useEmployeeCategories();
+  const shifts = useActiveShifts();
+  const rotations = useRotations();
+  const batches = useBatches();
+  const leaveTypes = useLeaveTypes();
+  const payroll = usePayrollSettings(id, !coreLocked);
+  const bank = useBankDetails(id, !coreLocked);
+  const shiftQ = existing.data ? existing.data.employee_code || existing.data.full_name : undefined;
+  const currentShift = useEmployeeShift(canAssignShift ? id : undefined, shiftQ);
+
   const [master, setMaster] = useState<MasterKind | null>(null);
-  const [mode, setMode] = useState<WorkMode>('office');
+  const [facilityAdd, setFacilityAdd] = useState(false);
   const [officeDays, setOfficeDays] = useState<number[]>([1, 2, 3, 4, 5]);
   const [serverError, setServerError] = useState<string | null>(null);
   const [dup, setDup] = useState<{ message: string; existingId?: string; hard: boolean } | null>(null);
   const [overrideReason, setOverrideReason] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const form = useForm<EmployeeFormValues>({
-    resolver: zodResolver(schema),
+  /* ---------------- form ---------------- */
+  const schemaOpts = useRef<SchemaOptions>({ isEdit, codeRequired: false, shiftRequired: false, batchRequired: false, subDeptRequired: false, payrollEditable: true });
+  const form = useForm<EmployeeForm>({
+    resolver: dynamicResolver(() => schemaOpts.current),
     mode: 'onTouched',
-    defaultValues: { nationality: 'Indian', probation_months: '6', facility_id: user?.facility_id ?? '' },
+    defaultValues: { ...DEFAULTS, facility_id: user?.facility_id ?? '' } as EmployeeForm,
   });
-  const { register, handleSubmit, watch, reset, setValue, setError, formState } = form;
-  const err = formState.errors;
-
-  useEffect(() => {
-    const e = existing.data;
-    if (!e) return;
-    reset({
-      title: e.title,
-      first_name: e.first_name,
-      middle_name: e.middle_name,
-      last_name: e.last_name,
-      dob: e.dob ?? '',
-      gender: e.gender,
-      blood_group: e.blood_group,
-      nationality: e.nationality,
-      marital_status: e.marital_status,
-      personal_email: e.personal_email ?? '',
-      work_email: e.work_email ?? '',
-      phone: e.phone,
-      official_phone: e.official_phone ?? '',
-      present_address: e.present_address,
-      permanent_address: e.permanent_address,
-      emergency_name: e.emergency_contact?.name ?? '',
-      emergency_relation: e.emergency_contact?.relation,
-      emergency_phone: e.emergency_contact?.phone ?? '',
-      facility_id: e.facility_id,
-      department_id: e.department_id,
-      designation_id: e.designation_id,
-      grade_id: e.grade_id,
-      employment_type: e.employment_type,
-      date_of_joining: e.date_of_joining,
-      reporting_manager_id: e.reporting_manager_id ?? '',
-      notice_period_days: e.notice_period_days ? String(e.notice_period_days) : '',
-      registration_no: e.clinical?.registration_no,
-      council: e.clinical?.council,
-      specialisation: e.clinical?.specialisation,
-      qualifications: e.clinical?.qualifications,
-    });
-  }, [existing.data, reset]);
+  const { handleSubmit, watch, reset, setValue, getValues, setError, formState } = form;
 
   const facilityId = watch('facility_id');
   const departmentId = watch('department_id');
-  const designationId = watch('designation_id');
+  const subDepartmentId = watch('sub_department_id');
+  const includePayroll = watch('include_in_payroll');
   const facilities = useFacilities();
   const departments = useDepartments(facilityId || undefined);
   const designations = useDesignations();
   const grades = useGrades();
   const managers = useEmployeeOptions({ facility_id: facilityId || undefined });
 
-  const isClinical = useMemo(() => !!designations.data?.find((d) => d.id === designationId)?.clinical, [designations.data, designationId]);
-  const [pendingMaster, setPendingMaster] = useState<{ kind: MasterKind; id: string } | null>(null);
+  const children = useMemo(() => (departments.data ?? []).filter((d) => d.status === 'active' && d.parent_department_id && d.parent_department_id === departmentId), [departments.data, departmentId]);
+  const shiftList = canAssignShift ? shifts.data ?? [] : [];
+  const activeBatches = (batches.data ?? []).filter((b) => b.active);
+
+  // Payroll section: on edit it needs the stored settings; without them we do not overwrite anything.
+  const payrollEditable = isBackend && (!isEdit || (!coreLocked && !!payroll.data));
+  const payrollReason = !isBackend
+    ? 'Payroll settings are available with the live server.'
+    : coreLocked
+      ? 'Only HR / payroll can change payroll settings.'
+      : payroll.error
+        ? `Payroll settings could not be loaded: ${apiErrorMessage(payroll.error)}`
+        : undefined;
+
+  schemaOpts.current = {
+    isEdit,
+    codeRequired: !isEdit && codeAuto.data === false,
+    shiftRequired: !isEdit && canAssignShift && (shiftList.length > 0 || (rotations.data?.length ?? 0) > 0),
+    batchRequired: payrollEditable && includePayroll === 'yes' && activeBatches.length > 0,
+    subDeptRequired: !coreLocked && children.length > 0,
+    payrollEditable,
+  };
+
+  // Edit: load the record (+ payroll settings and shift once known) into the form, once.
+  const loaded = useRef(false);
+  const payrollSettled = !isEdit || coreLocked || !isBackend || payroll.isFetched || payroll.isError;
+  const shiftSettled = !canAssignShift || !shiftQ || currentShift.isFetched;
   useEffect(() => {
-    if (!pendingMaster) return;
-    const list: { id: string }[] | undefined = { department: departments.data, designation: designations.data, grade: grades.data }[pendingMaster.kind];
-    if (!list?.some((x) => x.id === pendingMaster.id)) return;
-    // After the new option is rendered.
+    const e = existing.data;
+    if (!e || loaded.current || !payrollSettled || !shiftSettled) return;
+    loaded.current = true;
+    const cs = currentShift.data;
+    reset({
+      ...(fromEmployee(e) as EmployeeForm),
+      ...(payroll.data ? fromPayrollSettings(payroll.data) : {}),
+      shift_mode: cs && cs.mode !== 'none' ? cs.mode : '',
+      shift_code: cs?.shift_code ?? '',
+      rotation_id: cs?.rotation_id ?? '',
+    });
+  }, [existing.data, payroll.data, currentShift.data, payrollSettled, shiftSettled, reset]);
+
+  // Inline-added masters are selected once they appear in their list.
+  const [pending, setPending] = useState<{ kind: MasterKind | 'facility'; id: string } | null>(null);
+  useEffect(() => {
+    if (!pending) return;
+    const lists = { department: departments.data, designation: designations.data, grade: grades.data, facility: facilities.data } as Record<string, { id: string; parent_department_id?: string | null }[] | undefined>;
+    const row = lists[pending.kind]?.find((x) => x.id === pending.id);
+    if (!row) return;
     const timer = setTimeout(() => {
-      setValue(`${pendingMaster.kind}_id`, pendingMaster.id, { shouldValidate: true });
-      setPendingMaster(null);
+      const opts = { shouldValidate: true, shouldDirty: true };
+      if (pending.kind === 'facility') setValue('facility_id', pending.id, opts);
+      else if (pending.kind === 'department' && row.parent_department_id && row.parent_department_id === getValues('department_id')) setValue('sub_department_id', pending.id, opts);
+      else setValue(`${pending.kind}_id` as Path<EmployeeForm>, pending.id, opts);
+      setPending(null);
     });
     return () => clearTimeout(timer);
-  }, [pendingMaster, departments.data, designations.data, grades.data, setValue]);
-  const coreLocked = isEdit && !existing.data?.viewer.can_edit_core;
+  }, [pending, departments.data, designations.data, grades.data, facilities.data, setValue, getValues]);
 
+  // Keep department / sub-department consistent with their parents.
   useEffect(() => {
     if (departmentId && departments.data && !departments.data.some((d) => d.id === departmentId)) setValue('department_id', '');
   }, [departments.data, departmentId, setValue]);
+  useEffect(() => {
+    if (subDepartmentId && departments.data && !children.some((d) => d.id === subDepartmentId)) setValue('sub_department_id', '');
+  }, [children, subDepartmentId, departments.data, setValue]);
 
-  const save = async (values: EmployeeFormValues, override?: string) => {
+  /* ---------------- auto-fill ---------------- */
+  const fill = (pairs: [Path<EmployeeForm>, string, string][], onlyEmpty: Path<EmployeeForm>[] = []) => {
+    const done: string[] = [];
+    pairs.forEach(([field, value, label]) => {
+      if (blank(value)) return;
+      if (onlyEmpty.includes(field) && !blank(getValues(field))) return;
+      setValue(field, value as never, { shouldDirty: true, shouldValidate: formState.isSubmitted });
+      done.push(label);
+    });
+    return done;
+  };
+
+  const onResume = (r: ResumeParse) => {
+    const email = r.email && /\S+@\S+\.\S+/.test(r.email) ? r.email : '';
+    const done = fill(
+      [
+        ['first_name', r.first_name ?? '', 'first name'],
+        ['middle_name', r.middle_name ?? '', 'middle name'],
+        ['last_name', r.last_name ?? '', 'last name'],
+        ['personal_email', email, 'email'],
+        ['phone', tenDigits(r.phone), 'mobile'],
+        ['job_title', r.job_title ?? '', 'job title'],
+        ['job_description', (r.job_description ?? '').slice(0, 2000), 'job description'],
+        ['gender', ['male', 'female', 'other'].includes(String(r.gender).toLowerCase()) ? String(r.gender).toLowerCase() : '', 'gender'],
+        ['dob', r.dob ?? '', 'date of birth'],
+      ],
+      ['gender', 'dob'],
+    );
+    if (done.length) toast.success(`Filled from resume: ${done.join(', ')}. Please check them.`);
+    else toast.info('Nothing could be read from this resume. Please fill in the form.');
+  };
+
+  const onCard = (r: CardParse) => {
+    const num = (r.number ?? '').replace(/\s+/g, '');
+    const [first, ...rest] = (r.name ?? '').trim().split(/\s+/);
+    const done = fill(
+      [
+        [r.kind === 'pan' ? 'pan' : 'national_id', r.kind === 'pan' ? num.toUpperCase() : num, r.kind === 'pan' ? 'PAN' : 'Aadhaar'],
+        ['first_name', first ?? '', 'first name'],
+        ['last_name', rest.length ? rest[rest.length - 1]! : '', 'last name'],
+        ['dob', r.dob ?? '', 'date of birth'],
+        ['gender', ['male', 'female', 'other'].includes(String(r.gender).toLowerCase()) ? String(r.gender).toLowerCase() : '', 'gender'],
+        ['father_name', r.father_name ?? '', "father's name"],
+      ],
+      ['first_name', 'last_name', 'dob', 'gender', 'father_name'],
+    );
+    if (!num) toast.warning(`No ${r.kind === 'pan' ? 'PAN' : 'Aadhaar'} number found on this file.`);
+    else toast.success(`Filled from card: ${done.join(', ')}.`);
+  };
+
+  /* ---------------- save ---------------- */
+  const save = async (values: EmployeeForm, override?: string) => {
     setServerError(null);
     setSaving(true);
+    let savedId: string | null = null;
     try {
-      const saved = isEdit ? await coreApi.update(id!, values, existing.data?.version) : await coreApi.create(values, override);
-      qc.invalidateQueries({ queryKey: coreKeys.employees });
-      qc.invalidateQueries({ queryKey: ['company'] });
-      if (canSetMode && mode !== 'office') {
-        const from = values.date_of_joining > orgToday() ? values.date_of_joining : orgToday();
-        // The employee exists either way; a failure here shows its own message and can be fixed under Work Modes.
-        await assignMode.mutateAsync({ employee_id: saved.id, mode, office_days: mode === 'hybrid' ? officeDays : undefined, effective_from: from }).catch(() => undefined);
-      }
-      toast.success(isEdit ? 'Employee updated' : 'Employee created in pre-boarding. Complete checks, then activate.');
-      navigate(`/employees/${saved.id}`);
+      const body = employeeValues(values);
+      const saved = isEdit ? await coreApi.update(id!, body, existing.data?.version) : await coreApi.create(body, override);
+      savedId = saved.id;
     } catch (e: any) {
       const code = apiErrorCode(e);
       const fe = e?.response?.data?.error?.field_errors as Record<string, string> | undefined;
@@ -178,232 +254,143 @@ export function EmployeeFormPage() {
       } else if (code === 'VERSION_CONFLICT') {
         setServerError('Someone else updated this employee while you were editing. Reload the page to see the latest version.');
       } else {
-        if (fe) Object.entries(fe).forEach(([k, v]) => v && setError(k as keyof EmployeeFormValues, { message: v }));
+        if (fe)
+          Object.entries(fe).forEach(([k, v]) => {
+            if (!v || k === 'existing_id') return;
+            const leaf = k.split('.').pop()!;
+            const field = FIELD_ALIAS[leaf] ?? (leaf in getValues() ? (leaf as Path<EmployeeForm>) : null);
+            if (field) setError(field, { message: v });
+          });
         setServerError(apiErrorMessage(e));
+        window.scrollTo({ top: 0, behavior: 'smooth' });
       }
-    } finally {
       setSaving(false);
+      return;
     }
+
+    // The employee exists now: the rest is best-effort, one call at a time, each reported.
+    const results = await runPostSave({
+      id: savedId,
+      isEdit,
+      values,
+      assignMode: canSetMode && WORK_MODE_FOR[values.work_preference ?? ''] ? (p) => assignMode.mutateAsync(p) : null,
+      officeDays,
+      canAssignShift,
+      currentShift: currentShift.data,
+      payrollEditable,
+      payrollLoaded: payroll.data,
+      canAdjustLeave,
+      leaveTypeName: (c) => leaveTypes.data?.find((t) => t.code === c)?.name ?? c,
+    });
+    [coreKeys.employees, ['company'], ['payroll'], ['company-settings', 'shift-assignments'], ['leave'], ['work-modes']].forEach((k) => qc.invalidateQueries({ queryKey: k }));
+    setSaving(false);
+
+    const failed = results.filter((r) => !r.ok);
+    toast.success(isEdit ? 'Employee updated' : 'Employee created in pre-boarding. Complete checks, then activate.');
+    failed.forEach((r) => toast.error(`Employee ${isEdit ? 'updated' : 'saved'}, but the ${r.label} could not be saved: ${r.message}`, { duration: 10_000 }));
+    results.filter((r) => r.ok && r.note).forEach((r) => toast.info(r.note!, { duration: 8000 }));
+    navigate(`/employees/${savedId}`);
+  };
+
+  const onInvalid = () => {
+    toast.error('Please fix the highlighted fields.');
+    requestAnimationFrame(() => document.querySelector('[aria-invalid="true"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
   };
 
   if (isEdit && existing.isLoading) return <Skeleton className="h-96 w-full" />;
   if (isEdit && existing.error) return <ErrorState message={apiErrorMessage(existing.error)} onRetry={existing.refetch} />;
+  if (isEdit && !loaded.current && (!payrollSettled || !shiftSettled)) return <Skeleton className="h-96 w-full" />;
 
-  const withAdd = (label: string, kind: MasterKind) => (
-    <span className="flex items-center justify-between">
-      <span>
-        {label}
-        <span className="ml-0.5 text-red-500">*</span>
-      </span>
-      {can('org.edit') && !coreLocked && (
-        <button type="button" onClick={() => setMaster(kind)} className="inline-flex items-center gap-0.5 rounded px-1 font-medium text-brand-700 hover:underline" aria-label={`Add ${kind}`}>
-          <Plus className="h-3 w-3" aria-hidden /> Add
-        </button>
-      )}
-    </span>
-  );
-  const actions = (
-    <Button type="submit" loading={saving} disabled={full} icon={<Save className="h-4 w-4" />}>
-      {isEdit ? 'Save changes' : 'Save employee'}
-    </Button>
-  );
+  const backTo = isEdit ? `/employees/${id}` : '/employees';
 
   return (
-    <div>
-      <form onSubmit={handleSubmit((v) => save(v))} noValidate>
-        <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <Link to={isEdit ? `/employees/${id}` : '/employees'} className="mb-1 inline-flex items-center gap-1 text-sm text-ink-muted hover:text-ink">
-              <ArrowLeft className="h-4 w-4" /> {isEdit ? 'Back to profile' : 'Employees'}
-            </Link>
-            <h1 className="text-xl font-semibold">{isEdit ? `Edit ${existing.data?.full_name}` : 'New Employee'}</h1>
-            <p className="mt-1 text-sm text-ink-muted">{isEdit ? 'Changes are written to the audit log.' : 'The employee code and login are created when you activate the employee.'}</p>
-          </div>
-          {actions}
+    <div className="mx-auto w-full max-w-5xl min-w-0">
+      <form onSubmit={handleSubmit((v) => save(v), onInvalid)} noValidate>
+        <div className="mb-5">
+          <Link to={backTo} className="mb-1 inline-flex items-center gap-1 text-sm text-ink-muted hover:text-ink">
+            <ArrowLeft className="h-4 w-4" /> {isEdit ? 'Back to profile' : 'Employees'}
+          </Link>
+          <h1 className="text-xl font-semibold">{isEdit ? `Edit ${existing.data?.full_name}` : 'New Employee'}</h1>
+          <p className="mt-1 text-sm text-ink-muted">
+            {isEdit ? 'Changes are written to the audit log.' : 'The employee starts in pre-boarding; the login is created when you activate the employee.'}
+          </p>
         </div>
 
-        {seats.data && seats.data.limit !== null && (
-          <Alert tone={full ? 'red' : seats.data.available! <= Math.min(3, seats.data.limit / 10) ? 'amber' : 'blue'} className="mb-4">
-            {full ? 'Your subscription is full: ' : ''}
-            {seats.data.used} of {seats.data.limit} employees in your subscription are used.{' '}
-            {full && (can('admin.settings.manage') ? <Link to="/account" className="font-medium underline">Request more employees</Link> : 'Ask your Company Admin to request more.')}
-          </Alert>
-        )}
-        {serverError && (
-          <Alert tone="red" className="mb-4">
-            {serverError}
-          </Alert>
-        )}
+        <div className="space-y-5">
+          {seats.data && seats.data.limit !== null && (
+            <Alert tone={full ? 'red' : seats.data.available! <= Math.min(3, seats.data.limit / 10) ? 'amber' : 'blue'}>
+              {full ? 'Your subscription is full: ' : ''}
+              {seats.data.used} of {seats.data.limit} employees in your subscription are used.{' '}
+              {full && (can('admin.settings.manage') ? <Link to="/account" className="font-medium underline">Request more employees</Link> : 'Ask your Company Admin to request more.')}
+            </Alert>
+          )}
+          {serverError && <Alert tone="red">{serverError}</Alert>}
 
-        <div className="grid items-start gap-5 xl:grid-cols-2">
-          <Card>
-            <CardHeader title="Basic Information" />
-            <FormGrid>
-                <Field label="Title">
-                  <Select {...register('title')} options={['Dr', 'Mr', 'Ms', 'Mrs'].map((t) => ({ value: t, label: t }))} placeholder="—" />
-                </Field>
-                <Field label="First name" required error={err.first_name?.message}>
-                  <Input {...register('first_name')} invalid={!!err.first_name} />
-                </Field>
-                <Field label="Middle name">
-                  <Input {...register('middle_name')} />
-                </Field>
-                <Field label="Last name" required error={err.last_name?.message}>
-                  <Input {...register('last_name')} invalid={!!err.last_name} />
-                </Field>
-                <Field label="Date of birth" required error={err.dob?.message}>
-                  <Input type="date" {...register('dob')} invalid={!!err.dob} />
-                </Field>
-                <Field label="Gender" required error={err.gender?.message}>
-                  <Select {...register('gender')} invalid={!!err.gender} options={[{ value: 'female', label: 'Female' }, { value: 'male', label: 'Male' }, { value: 'other', label: 'Other' }]} placeholder="Select" />
-                </Field>
-                <Field label="Blood group">
-                  <Select {...register('blood_group')} options={['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'].map((b) => ({ value: b, label: b }))} placeholder="—" />
-                </Field>
-                <Field label="Nationality">
-                  <Input {...register('nationality')} />
-                </Field>
-                <Field label="Marital status">
-                  <Select {...register('marital_status')} options={['single', 'married', 'divorced', 'widowed'].map((m) => ({ value: m, label: m[0]!.toUpperCase() + m.slice(1) }))} placeholder="—" />
-                </Field>
-                <Field label="National ID" error={err.national_id?.message} hint={isEdit ? 'Leave blank to keep the stored value (shown masked).' : 'Used to block duplicate identities. Stored encrypted, shown masked.'}>
-                  <Input {...register('national_id')} autoComplete="off" placeholder={isEdit ? existing.data?.national_id_masked ?? '' : ''} />
-                </Field>
-                <Field label="Personal phone" required error={err.phone?.message}>
-                  <Input {...register('phone')} invalid={!!err.phone} placeholder="+91 98450 00000" />
-                </Field>
-                <Field label="Official phone" error={err.official_phone?.message}>
-                  <Input {...register('official_phone')} />
-                </Field>
-                <Field label="Personal email" error={err.personal_email?.message}>
-                  <Input type="email" {...register('personal_email')} />
-                </Field>
-                <Field label="Official email" error={err.work_email?.message} hint="Generated on activation if left blank.">
-                  <Input type="email" {...register('work_email')} />
-                </Field>
-            </FormGrid>
-          </Card>
+          {!isEdit && isBackend && <ResumeBanner onParsed={onResume} />}
 
-          <div className="space-y-5">
-            <Card>
-              <CardHeader title="Job Information" />
-              {coreLocked && (
-                <Alert tone="blue" className="mb-4">
-                  Use an employment action (transfer / promote) from the profile to request changes to these fields.
-                </Alert>
-              )}
-              <FormGrid>
-                <Field label="Work location" required error={err.facility_id?.message}>
-                  <Select {...register('facility_id')} disabled={coreLocked} invalid={!!err.facility_id} options={toOptions(facilities.data?.filter((f) => f.status === 'active'))} placeholder="Select work location" />
-                </Field>
-                <Field label={withAdd('Department', 'department')} error={err.department_id?.message}>
-                  <Select {...register('department_id')} disabled={coreLocked || !facilityId} invalid={!!err.department_id} options={toOptions(departments.data?.filter((d) => d.status === 'active'))} placeholder={facilityId ? 'Select department' : 'Choose a work location first'} />
-                </Field>
-                <Field label={withAdd('Designation', 'designation')} error={err.designation_id?.message}>
-                  <Select {...register('designation_id')} disabled={coreLocked} invalid={!!err.designation_id} options={(designations.data ?? []).map((d) => ({ value: d.id, label: `${d.name}${d.clinical ? ' · clinical' : ''}` }))} placeholder="Select designation" />
-                </Field>
-                <Field label={withAdd('Grade', 'grade')} error={err.grade_id?.message}>
-                  <Select {...register('grade_id')} disabled={coreLocked} invalid={!!err.grade_id} options={(grades.data ?? []).map((g) => ({ value: g.id, label: `${g.code} — ${g.name}` }))} placeholder="Select grade" />
-                </Field>
-                <Field label="Employment type" required error={err.employment_type?.message}>
-                  <Select {...register('employment_type')} disabled={coreLocked} invalid={!!err.employment_type} options={Object.entries(EMPLOYMENT_TYPE_LABEL).map(([value, label]) => ({ value, label }))} placeholder="Select type" />
-                </Field>
-                <Field label="Date of joining" required error={err.date_of_joining?.message}>
-                  <Input type="date" {...register('date_of_joining')} disabled={coreLocked} invalid={!!err.date_of_joining} />
-                </Field>
-                <Field label="Reports to" error={err.reporting_manager_id?.message} hint="Required for everyone except the top of the hierarchy. Must be an active employee.">
-                  <Select {...register('reporting_manager_id')} disabled={coreLocked} options={employeeOptions(managers.data?.filter((m) => m.id !== id && m.status !== 'suspended'))} placeholder="Select manager" />
-                </Field>
-                {!isEdit && (
-                  <Field label="Probation period (months)" hint="Default comes from the probation policy for the grade.">
-                    <Select {...register('probation_months')} options={['0', '3', '6', '12'].map((m) => ({ value: m, label: m === '0' ? 'No probation' : `${m} months` }))} />
-                  </Field>
-                )}
-                <Field label="Notice period (days)" hint="Leave blank to use the policy default.">
-                  <Input type="number" min={0} {...register('notice_period_days')} disabled={coreLocked} />
-                </Field>
-                {canSetMode && (
-                  <Field label="Work preference" htmlFor="ef-mode" hint="Decides where this employee can punch in.">
-                    <Select
-                      id="ef-mode"
-                      value={mode}
-                      onChange={(e) => setMode(e.target.value as WorkMode)}
-                      options={[
-                        { value: 'office', label: 'Office' },
-                        { value: 'hybrid', label: 'Hybrid' },
-                        { value: 'anywhere', label: 'Anywhere' },
-                        { value: 'work_from_home', label: 'Work from home (add the home location first)', disabled: true },
-                        { value: 'field', label: 'Field (choose zones under Work Modes)', disabled: true },
-                      ]}
-                    />
-                  </Field>
-                )}
-                {canSetMode && mode === 'hybrid' && (
-                  <Field label="Office days" className="sm:col-span-2" error={!officeDays.length ? 'Choose at least one day' : undefined}>
-                    <div className="flex flex-wrap gap-3">
-                      {DOW_SHORT.map((d, i) => (
-                        <Checkbox key={d} label={d} checked={officeDays.includes(i)} onChange={() => setOfficeDays((s) => (s.includes(i) ? s.filter((x) => x !== i) : [...s, i].sort()))} />
-                      ))}
-                    </div>
-                  </Field>
-                )}
-              </FormGrid>
-            </Card>
-            {isClinical && (
-              <Card>
-                <CardHeader title="Clinical Registration" subtitle="Clinical staff cannot be activated until their licence is verified." />
-                <FormGrid>
-                <Field label="Registration number" error={err.registration_no?.message} hint="Required before clinical activation.">
-                  <Input {...register('registration_no')} />
-                </Field>
-                <Field label="Council / registry">
-                  <Select
-                    {...register('council')}
-                    options={['Karnataka Medical Council', 'National Medical Commission', 'Karnataka Nursing Council', 'Indian Nursing Council', 'Karnataka Pharmacy Council', 'Allied Health Council'].map((c) => ({ value: c, label: c }))}
-                    placeholder="Select council"
-                  />
-                </Field>
-                <Field label="Specialisation">
-                  <Input {...register('specialisation')} />
-                </Field>
-                <Field label="Qualifications">
-                  <Input {...register('qualifications')} placeholder="e.g. MBBS, MD" />
-                </Field>
-                </FormGrid>
-              </Card>
-            )}
-          </div>
+          <BasicSection form={form} isEdit={isEdit} codeRequired={schemaOpts.current.codeRequired} currentCode={existing.data?.employeeCode ?? existing.data?.employee_code} categories={categories.data ?? []} />
 
-          <Card>
-            <CardHeader title="Address" />
-            <FormGrid>
-                <Field label="Present address" className="sm:col-span-2">
-                  <Textarea rows={2} {...register('present_address')} />
-                </Field>
-                <Field label="Permanent address" className="sm:col-span-2">
-                  <Textarea rows={2} {...register('permanent_address')} />
-                </Field>
-            </FormGrid>
-          </Card>
-          <Card>
-            <CardHeader title="Emergency Contact" />
-            <FormGrid>
-                <Field label="Name" required error={err.emergency_name?.message}>
-                  <Input {...register('emergency_name')} invalid={!!err.emergency_name} />
-                </Field>
-                <Field label="Relation">
-                  <Select {...register('emergency_relation')} options={['spouse', 'parent', 'sibling', 'child', 'friend', 'other'].map((r) => ({ value: r, label: r[0]!.toUpperCase() + r.slice(1) }))} placeholder="—" />
-                </Field>
-                <Field label="Phone" required error={err.emergency_phone?.message}>
-                  <Input {...register('emergency_phone')} invalid={!!err.emergency_phone} />
-                </Field>
-            </FormGrid>
-          </Card>
+          <JobSection
+            form={form}
+            isEdit={isEdit}
+            employeeId={id}
+            coreLocked={coreLocked}
+            facilities={facilities.data}
+            departments={departments.data}
+            designations={designations.data}
+            grades={grades.data}
+            managers={managers.data?.filter((m) => (m as { status?: string }).status !== 'suspended')}
+            employmentTypes={employmentTypes.options}
+            onAddMaster={can('org.edit') ? setMaster : null}
+            onAddFacility={can('admin.facilities.manage') ? () => setFacilityAdd(true) : null}
+            canManageTypes={can('admin.master.manage')}
+            showOfficeDays={canSetMode}
+            officeDays={officeDays}
+            setOfficeDays={setOfficeDays}
+          />
+
+          <PoliciesSection
+            form={form}
+            isEdit={isEdit}
+            canAssignShift={canAssignShift}
+            shifts={shiftList}
+            rotations={rotations.data}
+            leaveTypes={leaveTypes.data?.filter((t) => t.status === 'active')}
+            showOpeningLeave={!isEdit && isBackend}
+          />
+
+          <AddressSection form={form} />
+
+          <PayrollSection form={form} editable={payrollEditable} unavailableReason={payrollReason} batches={batches.data} />
+
+          {!coreLocked && <BankSection form={form} isEdit={isEdit} current={bank.data?.current} pending={bank.data?.pending} />}
+
+          <FamilySection form={form} />
+
+          <StatutorySection
+            form={form}
+            isEdit={isEdit}
+            panMasked={existing.data?.statutory?.pan ?? existing.data?.payroll_refs?.pan_masked}
+            aadhaarMasked={existing.data?.national_id_masked}
+            onCard={onCard}
+          />
+
+          <EmergencySection form={form} />
         </div>
-        <div className="mt-5 flex justify-end">{actions}</div>
+
+        <div className="sticky bottom-0 z-20 mt-6 flex flex-wrap items-center justify-end gap-2 rounded-xl border border-slate-200 bg-white/95 px-4 py-3 shadow-lg backdrop-blur">
+          {full && <span className="mr-auto text-xs text-red-600">Subscription full</span>}
+          <Button variant="outline" onClick={() => navigate(backTo)} disabled={saving}>
+            Cancel
+          </Button>
+          <Button type="submit" loading={saving} disabled={full} icon={<Save className="h-4 w-4" />}>
+            {isEdit ? 'Save changes' : 'Save employee'}
+          </Button>
+        </div>
       </form>
 
-      <MasterModal key={master ?? 'none'} kind={master} record={null} facilityId={facilityId} onClose={() => setMaster(null)} onSaved={(r) => r?.id && setPendingMaster({ kind: master!, id: r.id })} />
+      <MasterModal key={master ?? 'none'} kind={master} record={null} facilityId={facilityId} onClose={() => setMaster(null)} onSaved={(r) => r?.id && setPending({ kind: master!, id: r.id })} />
+      <FacilityQuickAdd open={facilityAdd} onClose={() => setFacilityAdd(false)} onSaved={(fid) => setPending({ kind: 'facility', id: fid })} />
 
       <Modal
         open={!!dup}
@@ -422,7 +409,7 @@ export function EmployeeFormPage() {
                 loading={saving}
                 onClick={() => {
                   setDup(null);
-                  handleSubmit((v) => save(v, overrideReason.trim()))();
+                  handleSubmit((v) => save(v, overrideReason.trim()), onInvalid)();
                 }}
               >
                 Create anyway
@@ -443,3 +430,5 @@ export function EmployeeFormPage() {
     </div>
   );
 }
+
+export default EmployeeFormPage;

@@ -22,6 +22,8 @@ http.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   // Public pages (careers portal) have no session: tell the API which company they belong to.
   const code = !accessToken && publicCompany();
   if (code && !env.useMockApi) config.headers.set('X-Company', code);
+  // Portal opened on a company's own domain or subdomain: the API picks that company from the host name.
+  else if (!accessToken && !env.useMockApi && typeof window !== 'undefined') config.headers.set('X-Company-Host', window.location.hostname);
   return config;
 });
 

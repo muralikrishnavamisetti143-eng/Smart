@@ -124,7 +124,7 @@ export default function PayrollDashboard() {
                         <YAxis tickFormatter={compact} tick={{ fontSize: 12 }} width={56} />
                         <Tooltip formatter={(val: number) => formatMoney(val)} />
                         <Legend />
-                        <Line type="monotone" dataKey="Gross" stroke="#2563eb" strokeWidth={2} dot={{ r: 3 }} />
+                        <Line type="monotone" dataKey="Gross" stroke="#0f766e" strokeWidth={2} dot={{ r: 3 }} />
                         <Line type="monotone" dataKey="Net" stroke="#059669" strokeWidth={2} dot={{ r: 3 }} strokeDasharray="5 3" />
                       </LineChart>
                     </ResponsiveContainer>
@@ -143,7 +143,7 @@ export default function PayrollDashboard() {
                         <XAxis type="number" tickFormatter={compact} tick={{ fontSize: 12 }} />
                         <YAxis type="category" dataKey="name" width={150} tick={{ fontSize: 11 }} />
                         <Tooltip formatter={(val: number) => formatMoney(val)} />
-                        <Bar dataKey="Cost" fill="#2563eb" radius={[0, 4, 4, 0]} />
+                        <Bar dataKey="Cost" fill="#0f766e" radius={[0, 4, 4, 0]} />
                       </BarChart>
                     </ResponsiveContainer>
                   </div>

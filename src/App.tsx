@@ -6,6 +6,7 @@ import { Can, RequireAuth, RequirePermission } from '@/auth/guards';
 import { LoginPage } from '@/pages/auth/LoginPage';
 import { ForgotPasswordPage } from '@/pages/auth/ForgotPasswordPage';
 import { ChangePasswordPage } from '@/pages/auth/ChangePasswordPage';
+import { AcceptInvitePage } from '@/pages/auth/AcceptInvitePage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { Spinner } from '@/components/ui';
 
@@ -25,6 +26,7 @@ const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },
   { path: '/forgot-password', element: <ForgotPasswordPage /> },
   { path: '/change-password', element: <ChangePasswordPage /> },
+  { path: '/accept-invite/:token', element: <AcceptInvitePage /> },
   { path: '/guide', element: <Suspense fallback={<Loading />}><GuidePage /></Suspense> },
   ...publicRoutes.map((r) => ({ path: r.path, element: <Suspense fallback={<Loading />}>{r.element}</Suspense> })),
   {

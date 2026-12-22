@@ -117,7 +117,7 @@ export default function CalibrationPage() {
                         <XAxis dataKey="rating" tick={{ fontSize: 11 }} />
                         <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
                         <Tooltip labelFormatter={(v) => `${v} · ${d.distribution.find((x) => x.rating === String(v))?.label ?? ''}`} />
-                        <Bar dataKey="count" name="Staff" fill="#2563eb" radius={[4, 4, 0, 0]} />
+                        <Bar dataKey="count" name="Staff" fill="#0f766e" radius={[4, 4, 0, 0]} />
                       </BarChart>
                     </ResponsiveContainer>
                   </div>

@@ -324,9 +324,9 @@ export const beWorkflows = {
 /* ------------------------------------------------------------------ */
 /* Users, roles, permission catalogue                                   */
 /* ------------------------------------------------------------------ */
-interface BeRole { id: string; code: string; name: string; description?: string | null; permissions: string[]; data_scope: DataScope; system?: boolean; active?: boolean; user_count?: number; version?: number; cloned_from?: string | null; updated_at?: string }
+interface BeRole { id: string; code: string; name: string; description?: string | null; permissions: string[]; data_scope: DataScope; system?: boolean; active?: boolean; user_count?: number; version?: number; cloned_from?: string | null; updated_at?: string; default_for_new_users?: boolean }
 interface BeUser {
-  id: string; email: string; username?: string | null; status: string; account_status: AdminUser['status']; mfa_enabled?: boolean;
+  id: string; email: string; username?: string | null; status: string; account_status: AdminUser['status']; mfa_enabled?: boolean; name?: string | null; invite?: AdminUser['invite'];
   last_login_at?: string | null; password_reset_sent_at?: string | null; created_at?: string | null; version?: number;
   roles: { role_id: string; code: string; name: string; system: boolean; data_scope?: DataScope; scope?: { data_scope?: DataScope | null; facility_ids?: string[] } }[];
   employee: AdminUser['employee'];
@@ -336,13 +336,13 @@ const SCOPE_RANK: DataScope[] = ['self', 'team', 'department', 'facility', 'all'
 export const toRole = (r: BeRole): AdminRole => ({
   id: r.system ? r.code : r.id, code: r.code, name: r.name, description: r.description ?? null, system: !!r.system, permissions: r.permissions,
   data_scope: r.data_scope, facility_scope: [], active: r.active !== false, user_count: r.user_count ?? 0, version: r.version ?? 1,
-  cloned_from: r.cloned_from ?? null, updated_at: r.updated_at,
+  cloned_from: r.cloned_from ?? null, updated_at: r.updated_at, default_for_new_users: !!r.default_for_new_users,
 });
 
 export function toUser(u: BeUser): AdminUser {
   const scopes = u.roles.map((r) => r.scope?.data_scope ?? r.data_scope ?? 'self');
   return {
-    id: u.id, username: u.username || u.email, email: u.email, employee: u.employee,
+    id: u.id, username: u.username || u.email, email: u.email, employee: u.employee, name: u.name ?? u.employee?.name ?? null, invite: u.invite ?? null,
     roles: u.roles.filter((r) => r.system).map((r) => r.code as RoleCode),
     custom_role_ids: u.roles.filter((r) => !r.system).map((r) => r.role_id),
     role_labels: u.roles.map((r) => r.name),
@@ -381,9 +381,9 @@ export const beRoles = {
     return { ...toRole(r), users: r.users };
   },
   create: async (b: Partial<AdminRole> & { clone_from?: string }) =>
-    toRole(await post<BeRole>('/admin/roles', { name: b.name, description: b.description || null, permissions: b.permissions ?? [], data_scope: b.data_scope === 'team' ? 'department' : b.data_scope ?? 'self', clone_from: b.clone_from })),
+    toRole(await post<BeRole>('/admin/roles', { name: b.name, description: b.description || null, permissions: b.permissions ?? [], data_scope: b.data_scope === 'team' ? 'department' : b.data_scope ?? 'self', clone_from: b.clone_from, default_for_new_users: !!b.default_for_new_users })),
   update: async (id: string, b: Partial<AdminRole>) =>
-    toRole(await patch<BeRole>(`/admin/roles/${id}`, clean({ name: b.name, description: b.description ?? undefined, permissions: b.permissions, data_scope: b.data_scope === 'team' ? 'department' : b.data_scope, active: b.active, version: b.version }))),
+    toRole(await patch<BeRole>(`/admin/roles/${id}`, clean({ name: b.name, description: b.description ?? undefined, permissions: b.permissions, data_scope: b.data_scope === 'team' ? 'department' : b.data_scope, active: b.active, default_for_new_users: b.default_for_new_users, version: b.version }))),
 };
 
 const SENSITIVE_BE = /^(user\.|role\.|sso\.|settings\.|audit\.export|payroll\.(run|disburse)|bankdetail\.|employee\.view\.sensitive|reimbursement\.pay|employee\.lifecycle|attendance\.lock)/;
@@ -394,7 +394,7 @@ export async function bePermissionCatalogue(): Promise<PermissionCatalogue> {
   return {
     modules: Object.entries(r.modules).map(([module, perms]) => ({
       module, label: GROUP_LABELS[module] ?? titleCase(module),
-      permissions: Object.keys(perms).sort().map((code) => ({ code, module, action: code, sensitive: SENSITIVE_BE.test(code) })),
+      permissions: Object.keys(perms).sort().map((code) => ({ code, module, action: code, label: perms[code], sensitive: SENSITIVE_BE.test(code) })),
     })),
     grantor_permissions: r.grantor_permissions,
   };

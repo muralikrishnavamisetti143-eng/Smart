@@ -19,6 +19,8 @@ const JobDetailPage = lazy(() => import('./pages/portal/JobDetailPage'));
 const ApplyPage = lazy(() => import('./pages/portal/ApplyPage'));
 const AppliedPage = lazy(() => import('./pages/portal/AppliedPage'));
 const PreboardingPage = lazy(() => import('./pages/portal/PreboardingPage'));
+// HR Management → On Boarding invite link (page lives in Core HR; public routes are registered here with the other portal links).
+const JoinerOnboardingPage = lazy(() => import('../core-hr/pages/public/JoinerOnboardingPage'));
 
 // Backend: requisition list needs requisition.create/approve; candidate lists need candidate.view.
 // Panel interviewers (clinical staff) use /recruitment/interviews, which lists only their assigned candidates.
@@ -61,6 +63,7 @@ export const recruitmentModule: AppModule = {
   publicRoutes: [
     { path: '/careers', element: <CareersPage /> },
     { path: '/careers/onboarding/:token', element: <PreboardingPage /> },
+    { path: '/join/:token', element: <JoinerOnboardingPage /> },
     { path: '/careers/:slug', element: <JobDetailPage /> },
     { path: '/careers/:slug/apply', element: <ApplyPage /> },
     { path: '/careers/:slug/applied', element: <AppliedPage /> },
